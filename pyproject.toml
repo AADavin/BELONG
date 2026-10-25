@@ -1,0 +1,22 @@
+[project]
+name = "belong"
+version = "0.1.0"
+description = "A permutation-invariant model that scores whether an organism belongs in a microbial community, from gene content alone"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --tb=short"
+markers = [
+  # Reads a prepared dataset from data/processed/. Deselect with -m "not needs_data"
+  # to run the offline suite, which needs no data at all.
+  "needs_data: reads data/processed/*.pt",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]

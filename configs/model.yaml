@@ -1,0 +1,111 @@
+# Model + training hyperparameters and operational defaults.
+#
+# Source of truth for what these values *are*: THIS FILE. Do NOT hardcode
+# them in core/ modules; read from the config via core.config.load_config().
+#
+# Common ablations (edit here, no code changes needed):
+#   - Embedding width:    model.embed_dim
+#   - Depth:              model.n_layers
+#   - Attention heads:    model.attention_heads
+#   - MLP widths:         model.embedding_mlp_hidden_ratio, classifier_mlp_hidden_ratio
+#   - Dropout:            model.dropout
+#   - Gene dropout rate:  data.gene_dropout_rate
+#   - Masking density:    data.masked_lm_n_mask
+
+# ──────────────────────────────────────────────────────────────────────
+# Data pipeline (§4 of the manuscript)
+# ──────────────────────────────────────────────────────────────────────
+data:
+  membership_threshold:           0.001     # §2.2  — relative abundance threshold
+  rarefaction_depth:              10000     # §4.2.1
+  min_richness_after_rarefaction: 10        # §4.2.1 minimum richness filter
+  abundance_log_offset:           0.0001    # §4.2.3 — offset inside log(a + ε)
+  gene_dropout_rate:              0.3       # §4.2.4 — p, candidate dropout
+  u_pool_sampling_max_tries:      1000      # safety cap for rejection sampling
+  masked_lm_n_mask:               2         # members hidden per masked-LM triple (R25=2). Sweep 2/3/4/5; raise min_richness if pushed high.
+
+# ──────────────────────────────────────────────────────────────────────
+# Model — the single membership architecture (core.model.MembershipModel)
+# ──────────────────────────────────────────────────────────────────────
+# Members are embedded, self-attend to build context, then the candidate
+# cross-attends and is scored. MLP hidden widths are set by expansion ratios
+# (hidden_dim = round(ratio × embed_dim)) so they can be ablated in-config.
+model:
+  embed_dim:                   256       # winner (was ECA-1L-d256)
+  n_layers:                    1         # stacked self-attn + cross-attn blocks
+  attention_heads:             4         # must divide embed_dim
+  dropout:                     0.3
+  embedding_mlp_hidden_ratio:  1.0
+  classifier_mlp_hidden_ratio: 1.0
+  embedding_hidden_dims:       null      # explicit embedding stack; null = one hidden layer
+
+  # ── Ablation switches (2026-08-20) ────────────────────────────────────
+  # Every default below reproduces the model as it was before these existed.
+  # Each is written into the checkpoint, so a saved model rebuilds itself.
+  use_self_attention:          true      # false = members never see each other.
+                                         # Splits what `n_layers` used to size jointly.
+  readout:                     "cross_attention"   # how the query reads the community:
+                                         # "cross_attention" (learned) | "mean" | "max"
+  community_repr:              set       # mean_bag = collapse the community to ONE
+                                         # token, the mean of its members' inputs.
+                                         # The natural null for a set model.
+  use_abundance:               true      # false = the model cannot see how abundant each
+                                         # organism is, only which ones are present. Callers
+                                         # still pass the column exactly as the dataset stores
+                                         # it; the model drops it, so nothing downstream
+                                         # changes. in_dim -1, and 256 fewer weights.
+  gene_encoder:                "dense"   # "dense" = the original Linear over all KO columns
+                                         # "sparse" = identical maths via EmbeddingBag over
+                                         #   present genes only (binary inputs only)
+                                         # "pathway" = group annotated genes by KEGG pathway;
+                                         #   unannotated genes keep the dense projection
+  use_complementarity:         false     # true = also show the query the community's gene-space
+                                         # coverage, so it can express what it uniquely supplies.
+                                         # ⚠ COSTS 2 x n_genes x embed_dim WEIGHTS: 5.73M on top
+                                         # of a 3.56M model, so a run with it on has 2.6x the
+                                         # parameters. Read it against the embed_dim sweep, or
+                                         # "it helped" and "more capacity helped" are the same
+                                         # number.
+  pathway_dim:                 8         # width of each pathway's projection, gene_encoder
+                                         # "pathway" only. 465 groups x 8 = 3,720, plus the flat
+                                         # projection of the 4,739 genes with no pathway. The
+                                         # whole model is 2.98M, slightly SMALLER than the dense
+                                         # default, and ~3.8x slower per forward on CPU.
+
+# ──────────────────────────────────────────────────────────────────────
+# Training (§8.5, §8.6)
+# ──────────────────────────────────────────────────────────────────────
+training:
+  optimizer:                  "adam"
+  lr_scheduler:               "ReduceLROnPlateau"
+  learning_rate:              1.0e-3
+  weight_decay:               1.0e-4    # v1 retrain: raised from 1e-5 to fight d512 overfit
+  grad_clip:                  1.0       # max grad norm; 0 disables
+  lr_scheduler_factor:        0.5
+  lr_scheduler_patience:      5         # eval epochs before halving LR
+  random_seed:                42
+  validation_every_k_epochs:  5     # §8.5 — symbolic 'k' in manuscript
+  early_stopping_patience_m:   70    # the symbolic 'm' of the Methods
+  max_epochs:                 1000
+  batch_size:                 256
+  train_batches_per_epoch:    0         # 0 = auto (cover full train set per epoch)
+
+# ──────────────────────────────────────────────────────────────────────
+# Hard-negative pipeline (§8.3)
+# ──────────────────────────────────────────────────────────────────────
+hard_negatives:
+  k:                       10        # top-K per gut mOTU (β semantic — per-mOTU, not per-sample)
+                                     # Each feature variant has its own top-K table; no
+                                     # knob is needed to select one. The training run's
+                                     # variant is set by features.default_variant.
+
+# ──────────────────────────────────────────────────────────────────────
+# Feature variants (§6.3)
+# ──────────────────────────────────────────────────────────────────────
+features:
+  variants:                ["1K", "5K", "10K", "20K"]
+  # Must match the variant the shipped checkpoints were trained on (see
+  # configs/models.yaml). This is the fallback for training, eval, data loading
+  # AND the adapter, so a mismatch here means `load_adapter(path)` without an
+  # explicit variant builds features the checkpoint cannot accept.
+  default_variant:         "20K"

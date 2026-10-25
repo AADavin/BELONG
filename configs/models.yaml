@@ -1,0 +1,34 @@
+# ── Model registry ──────────────────────────────────────────────────────────
+# Reference trained weights by NAME (not path) so switching is one line:
+#
+#     from core.adapter import load_model, list_models
+#     adapter = load_model()                    # the `default` below
+#     adapter = load_model("belong-gut-p001", fold=3)
+#     list_models()                             # what's registered + present
+#
+# This file is committed; the .pt checkpoints it points to are not in git.
+# Put them at the paths below, or point `checkpoint` wherever you keep them.
+#
+# Each entry:
+#   checkpoint       path to the .pt, relative to the repo root. A `{fold}`
+#                    placeholder makes it multi-fold: load_model(name, fold=N).
+#   default_fold     fold used when fold= is omitted (multi-fold entries)
+#   feature_variant  the feature set the model expects
+#   description      free text (architecture, features, notes)
+# The checkpoint carries its own architecture, so different archs load side by side.
+# ────────────────────────────────────────────────────────────────────────────
+
+default: belong-gut-p001
+
+models:
+  belong-gut-p001:
+    checkpoint: results/training/belong-gut-p001/fold{fold}/belong-gut-p001_fold{fold}_best.pt
+    default_fold: 0
+    feature_variant: "20K"
+    description: >
+      BELONG. Cross-attention over community members (embed_dim 256, 1 layer),
+      trained as a masked language model on 11,063 KEGG orthologue families —
+      the feature set the code calls the "20K" variant. Five study-grouped
+      folds on a gut cohort of 66,428 communities and 16,238 organisms.
+      Score an organism with the fold that held out its study, or you are
+      scoring training data.
