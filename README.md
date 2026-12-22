@@ -74,6 +74,32 @@ remember.
 [`core/adapter/README.md`](core/adapter/README.md) is its guide, and a new model family plugs in
 behind the same contract without touching anything that already works.
 
+## From an mOTUs profile
+
+`core.profiles` turns a profile into a community the model can score. The catalogue is
+**mOTUs v4.0**; ids from another version will not match.
+
+```python
+from core.profiles import read_profile, community_from_profile
+
+profile = read_profile("sample.motus")            # organism id -> read count
+community, report = community_from_profile(profile, features, motu_index)
+print(report["n_members"], report["dropped_abundance"])
+```
+
+`features` and `motu_index` are the organism feature table that comes with the weights.
+
+Three rules are built in, because training used them and a community assembled differently
+is off-distribution: relative abundance is computed over the **whole sample**, the
+unassigned bin included; a member is an organism at **0.1% or above**; and a community needs
+**at least 10** members. The abundances are passed through unchanged, and everything that is
+not a member — the unassigned bin and the whole below-threshold tail — becomes the
+unassigned fraction.
+
+Read `report["dropped_abundance"]`. An above-threshold organism with no row in the feature
+table cannot be represented, so it is dropped, and that number says how much of the sample
+went with it.
+
 ## Layout
 
 ```
