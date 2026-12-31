@@ -190,7 +190,7 @@ def test_score_all_cache_does_not_alias_reused_temporary_ids(adapter_and_communi
 
 
 def test_score_all_cache_reuses_owned_readonly_numpy_array(adapter_and_community):
-    """Owned read-only NumPy catalogues hit the cache in O(1) with zero warnings."""
+    """Unchanged read-only NumPy catalogues reuse their prepared rows."""
     ad, comm, _cand, _K = adapter_and_community
     cat = np.zeros((6, D), dtype=np.float32)
     cat[:, :4] = 1.0
@@ -200,6 +200,32 @@ def test_score_all_cache_reuses_owned_readonly_numpy_array(adapter_and_community
     b = ad.score_all(cat, comm, logits=True)
     assert ad._cat_cache_rows is rows_first
     assert np.allclose(a, b, atol=1e-7)
+
+
+def test_score_all_readonly_catalogue_edited_between_calls(adapter_and_community):
+    ad, comm, _, _ = adapter_and_community
+    cat = np.zeros((6, D), dtype=np.uint8)
+    cat.flags.writeable = False
+    ad.score_all(cat, comm, logits=True)
+    original_rows = ad._cat_cache_rows
+    cat.flags.writeable = True
+    cat[:, :8] = 1
+    cat.flags.writeable = False
+    actual = ad.score_all(cat, comm, logits=True)
+    assert ad._cat_cache_rows is not original_rows
+    np.testing.assert_allclose(actual, ad.score_all(cat.copy(), comm, logits=True), atol=1e-6)
+
+
+def test_score_all_inference_tensor_after_edit(adapter_and_community):
+    ad, comm, _, _ = adapter_and_community
+    with torch.inference_mode():
+        cat = torch.zeros((6, D))
+        first = ad.score_all(cat, comm, logits=True)
+        cat[:, :8] = 1
+        second = ad.score_all(cat, comm, logits=True)
+    np.testing.assert_allclose(first, ad.score_all(torch.zeros_like(cat), comm, logits=True),
+                               atol=1e-6)
+    np.testing.assert_allclose(second, ad.score_all(cat.clone(), comm, logits=True), atol=1e-6)
 
 
 def test_score_candidate_batch_single_member_holdout_returns_zero(adapter_and_community):

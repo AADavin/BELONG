@@ -336,28 +336,12 @@ class MaskedLMAdapter(ModelAdapter):
         return out.detach().cpu().numpy().astype(np.float64)
 
     @staticmethod
-    def _is_strictly_readonly_ndarray(arr: np.ndarray) -> bool:
-        """True only when arr and every backing ndarray in its .base chain are read-only."""
-        cur: object = arr
-        while isinstance(cur, np.ndarray):
-            if cur.flags.writeable:
-                return False
-            if cur.flags.owndata:
-                return True
-            cur = cur.base
-        return False
-
-    @classmethod
-    def _catalogue_cache_key(cls, catalogue_features: ArrayLike):
-        """Return a mutation-safe cache key for Tensor / ndarray inputs, or None.
-
-        PyTorch tensors are guarded by ``_version`` (invalidated by all standard
-        in-place PyTorch operations; external edits through a shared NumPy buffer
-        bypass PyTorch's version counter). Strictly read-only NumPy arrays hit in
-        O(1); C-contiguous writeable NumPy arrays are verified with CRC-32;
-        non-contiguous writeable NumPy views and Python sequences are not cached.
-        """
+    def _catalogue_cache_key(catalogue_features: ArrayLike):
+        """Track tensor edits and NumPy contents, or return None to skip caching."""
         if isinstance(catalogue_features, torch.Tensor):
+            # Inference tensors have no version counter, even outside inference_mode.
+            if torch.is_inference(catalogue_features):
+                return None
             return (
                 "torch",
                 tuple(catalogue_features.shape),
@@ -367,13 +351,8 @@ class MaskedLMAdapter(ModelAdapter):
                 int(catalogue_features._version),
             )
         if isinstance(catalogue_features, np.ndarray):
-            if cls._is_strictly_readonly_ndarray(catalogue_features):
-                return (
-                    "np_ro",
-                    catalogue_features.shape,
-                    str(catalogue_features.dtype),
-                    int(catalogue_features.ctypes.data),
-                )
+            # The writeable flag can be toggled between calls. Even an owned
+            # read-only array may still have a writable view created earlier.
             if not catalogue_features.flags.c_contiguous:
                 return None
             crc = (
@@ -382,7 +361,7 @@ class MaskedLMAdapter(ModelAdapter):
                 else zlib.crc32(memoryview(catalogue_features).cast("B"))
             )
             return (
-                "np_rw",
+                "numpy",
                 catalogue_features.shape,
                 str(catalogue_features.dtype),
                 int(catalogue_features.ctypes.data),
@@ -394,11 +373,9 @@ class MaskedLMAdapter(ModelAdapter):
         """Prepare (and cache) the catalogue's ``[N, in_dim]`` device tensor.
 
         Holds a reference to the active source object (preventing ``id()`` reuse
-        after temporary arrays are freed) and guards against in-place mutations
-        via ``Tensor._version``, strict read-only NumPy ownership, or CRC-32 for
-        C-contiguous writeable NumPy arrays. Pass a ``torch.Tensor`` or set
-        ``arr.flags.writeable = False`` on an owned NumPy catalogue for zero-copy,
-        O(1) cache hits across repeated sweeps.
+        after temporary arrays are freed). Check every C-contiguous NumPy array
+        by CRC-32. For O(1) cache hits use a regular tensor and make any edits
+        through PyTorch, since external writes bypass its version counter.
         """
         key = self._catalogue_cache_key(catalogue_features)
         if (
