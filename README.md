@@ -3,13 +3,6 @@
 </p>
 
 <p align="center">
-  <strong>Gene content predicts membership compatibility within gut microbiomes</strong><br>
-  Adrián A. Davín<sup>*</sup>, Francisco Zorrilla<sup>*</sup>, Lukas Malfertheiner<sup>*</sup>, Janko Tackmann, Matteo Peluso, Christian von Mering and Shinichi Sunagawa<br>
-  <em>Manuscript in preparation</em><br>
-  <sub>* These authors contributed equally.</sub>
-</p>
-
-<p align="center">
   <a href="https://github.com/AADavin/BELONG/releases/latest"><img alt="Latest software release" src="https://img.shields.io/github/v/release/AADavin/BELONG?label=release&amp;color=08747D"></a>
   <a href="https://github.com/AADavin/BELONG/actions/workflows/tests.yml"><img alt="Tests on main" src="https://github.com/AADavin/BELONG/actions/workflows/tests.yml/badge.svg?branch=main"></a>
   <a href="pyproject.toml"><img alt="Python 3.10 or later" src="https://img.shields.io/badge/python-3.10%2B-08747D"></a>
@@ -27,6 +20,18 @@
   <a href="#citation-and-credits">Cite BELONG</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
+
+<table>
+  <tr>
+    <td align="center" width="100%">
+      <strong>Gene content predicts membership compatibility within gut microbiomes</strong><br>
+      Adrián A. Davín<sup>*</sup>, Francisco Zorrilla<sup>*</sup>, Lukas Malfertheiner<sup>*</sup>,<br>
+      Janko Tackmann, Matteo Peluso, Christian von Mering and Shinichi Sunagawa<br>
+      <em>Manuscript in preparation</em><br>
+      <sub>* These authors contributed equally.</sub>
+    </td>
+  </tr>
+</table>
 
 BELONG ranks candidate organisms by how well their gene content fits a
 microbial community. It uses the gene families present in each organism
