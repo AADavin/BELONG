@@ -10,7 +10,33 @@ requires-python = ">=3.10"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
+authors = [
+  {name = "Adrian Arellano Davin"},
+  {name = "Francisco Zorrilla"},
+  {name = "Lukas Malfertheiner"},
+]
+keywords = ["microbiome", "metagenomics", "microbial-ecology", "deep-learning", "gene-content"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
 dependencies = ["torch>=2.6", "numpy>=1.24", "PyYAML>=6"]
+
+[project.urls]
+Homepage = "https://github.com/AADavin/BELONG"
+Repository = "https://github.com/AADavin/BELONG"
+Changelog = "https://github.com/AADavin/BELONG/blob/main/CHANGELOG.md"
+"Bug Tracker" = "https://github.com/AADavin/BELONG/issues"
+"Model Release" = "https://doi.org/10.5281/zenodo.25827984"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]

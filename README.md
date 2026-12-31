@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/belong.png" width="400" alt="BELONG">
+  <img src="https://raw.githubusercontent.com/AADavin/BELONG/main/assets/belong.png" width="400" alt="BELONG">
 </p>
 
 <p align="center">
   <a href="https://github.com/AADavin/BELONG/releases/latest"><img alt="Latest software release" src="https://img.shields.io/github/v/release/AADavin/BELONG?label=release&amp;color=08747D"></a>
   <a href="https://github.com/AADavin/BELONG/actions/workflows/tests.yml"><img alt="Tests on main" src="https://github.com/AADavin/BELONG/actions/workflows/tests.yml/badge.svg?branch=main"></a>
-  <a href="pyproject.toml"><img alt="Python 3.10 or later" src="https://img.shields.io/badge/python-3.10%2B-08747D"></a>
-  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-08747D"></a>
+  <a href="https://github.com/AADavin/BELONG/blob/main/pyproject.toml"><img alt="Python 3.10 or later" src="https://img.shields.io/badge/python-3.10%2B-08747D"></a>
+  <a href="https://github.com/AADavin/BELONG/blob/main/LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-08747D"></a>
 </p>
 <p align="center">
   <a href="https://doi.org/10.5281/zenodo.25830662"><img alt="Software DOI 10.5281/zenodo.25830662" src="https://img.shields.io/badge/software_DOI-10.5281%2Fzenodo.25830662-08747D"></a>
@@ -16,9 +16,9 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#score-a-profile">Score a profile</a> ·
-  <a href="core/adapter/README.md">Python API</a> ·
+  <a href="https://github.com/AADavin/BELONG/blob/main/core/adapter/README.md">Python API</a> ·
   <a href="#citation-and-credits">Cite BELONG</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/AADavin/BELONG/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
 BELONG ranks candidate organisms by how well their gene content fits a
@@ -132,7 +132,7 @@ The catalogue is a NumPy archive containing ordered Unicode arrays
 `motu_ids` (16,238) and `ko_ids` (11,063) and a binary `uint8` matrix
 `features` (16,238 × 11,063). The historical feature name `20K` refers to
 these 11,063 KEGG orthologues. Equal dimensions alone do not establish
-compatibility. See [the Python interface](core/adapter/README.md).
+compatibility. See [the Python interface](https://github.com/AADavin/BELONG/blob/main/core/adapter/README.md).
 
 </details>
 
@@ -156,20 +156,20 @@ python -m pip install -e '.[test]'
 python -m pytest -q -m 'not needs_data'
 ```
 
-The source includes the [architecture](core/model.py), [training](core/train.py),
-[evaluation](core/eval.py), [baselines](core/baselines.py) and [configuration](configs/model.yaml).
+The source includes the [architecture](https://github.com/AADavin/BELONG/blob/main/core/model.py), [training](https://github.com/AADavin/BELONG/blob/main/core/train.py),
+[evaluation](https://github.com/AADavin/BELONG/blob/main/core/eval.py), [baselines](https://github.com/AADavin/BELONG/blob/main/core/baselines.py) and [configuration](https://github.com/AADavin/BELONG/blob/main/configs/model.yaml).
 Dataset-dependent tests and retraining require separately prepared data.
-The [legacy dataset specification](core/DATASET_SPEC.md) describes an earlier
+The [legacy dataset specification](https://github.com/AADavin/BELONG/blob/main/core/DATASET_SPEC.md) describes an earlier
 training format. Use the catalogue described above for inference.
 
 ## Citation and credits
 
-Use [CITATION.cff](CITATION.cff) to cite the software. If you use the trained
+Use [CITATION.cff](https://github.com/AADavin/BELONG/blob/main/CITATION.cff) to cite the software. If you use the trained
 model, please also cite the weights and catalogue.
 
 | Release | DOI | Licence |
 | --- | --- | --- |
-| BELONG software 0.3.0 | [10.5281/zenodo.25830662](https://doi.org/10.5281/zenodo.25830662) | [MIT](LICENSE) |
+| BELONG software 0.3.0 | [10.5281/zenodo.25830662](https://doi.org/10.5281/zenodo.25830662) | [MIT](https://github.com/AADavin/BELONG/blob/main/LICENSE) |
 | Trained weights and catalogue 1.0.0 | [10.5281/zenodo.25827984](https://doi.org/10.5281/zenodo.25827984) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 **Release authors** · Adrian Arellano Davin, Francisco Zorrilla and Lukas Malfertheiner
