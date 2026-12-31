@@ -150,3 +150,38 @@ def test_a_dropped_organism_can_push_a_community_under_the_minimum():
     assert report["n_members"] == 10
     with pytest.raises(ValueError):
         community_from_profile(profile, feats, index, min_members=11)
+
+
+@pytest.mark.parametrize("header", [
+    "consensus_taxonomy\t10042",
+    "motu_id\t0001",
+    "ID\t2026",
+])
+def test_read_profile_skips_header_with_numeric_sample_id(tmp_path, header):
+    """A numeric sample ID in the header row must not be parsed as an organism count."""
+    f = tmp_path / "numeric_header.tsv"
+    f.write_text(f"{header}\nmotu_0\t100\nmotu_1\t200\n")
+    got = read_profile(f)
+    assert got == {"motu_0": 100.0, "motu_1": 200.0}
+
+
+def test_read_profile_skips_whitespace_only_blank_lines(tmp_path):
+    f = tmp_path / "blanks.tsv"
+    f.write_text("motu_id\tcount\n   \n\t\nmotu_0\t10\n  # indented comment\nmotu_1\t20\n")
+    assert read_profile(f) == {"motu_0": 10.0, "motu_1": 20.0}
+
+
+def test_read_profile_rejects_header_with_empty_second_column(tmp_path):
+    f = tmp_path / "bad_header.tsv"
+    f.write_text("motu_id\t\nmotu_0\t10\n")
+    with pytest.raises(ValueError, match="expected two columns"):
+        read_profile(f)
+
+
+def test_community_from_profile_validates_threshold_and_min_members():
+    feats, index = _table()
+    for bad_thr in (0.0, 1.0, float("nan"), 1e-50):
+        with pytest.raises(ValueError, match="threshold"):
+            community_from_profile(_profile(), feats, index, threshold=bad_thr)
+    with pytest.raises(ValueError, match="min_members"):
+        community_from_profile(_profile(), feats, index, min_members=0)

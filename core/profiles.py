@@ -31,6 +31,11 @@ MEMBERSHIP_THRESHOLD = 0.001
 MIN_MEMBERS = 10
 
 
+_HEADER_FIRST_COL = frozenset({
+    "consensus_taxonomy", "motu_id", "id", "motu", "organism",
+})
+
+
 def read_profile(path: str | Path) -> dict[str, float]:
     """Read a two-column profile: organism id, value.
 
@@ -42,20 +47,21 @@ def read_profile(path: str | Path) -> dict[str, float]:
     with open(path, encoding="utf-8-sig") as fh:
         for number, line in enumerate(fh, 1):
             line = line.rstrip("\r\n")
-            if not line or line.startswith("#"):
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
             parts = line.split("\t") if "\t" in line else line.split()
-            if len(parts) != 2 or not parts[0].strip():
+            if len(parts) != 2 or not parts[0].strip() or not parts[-1].strip():
                 raise ValueError(f"line {number}: expected two columns for a single sample")
             organism = parts[0].strip()
+            # Detect an optional header BEFORE parsing the second column as a float:
+            # metagenome sample IDs are frequently numeric (e.g. "consensus_taxonomy\t10042"),
+            # which would otherwise be parsed as an organism count and distort all abundances.
+            if not out and not header and organism.lower() in _HEADER_FIRST_COL:
+                header = True
+                continue
             try:
                 value = float(parts[-1])
             except ValueError:
-                if not out and not header and organism.lower() in {
-                    "consensus_taxonomy", "motu_id", "id", "motu", "organism"
-                }:
-                    header = True
-                    continue
                 raise ValueError(f"line {number}: invalid abundance") from None
             if organism in out:
                 raise ValueError(f"line {number}: duplicate organism id")
@@ -124,6 +130,10 @@ def community_from_profile(
     1 - their sum, so everything not a member — the unassigned bin and every
     organism below the threshold — lands there, exactly as in training.
     """
+    if not (0.0 < threshold < 1.0) or np.float32(threshold) <= 0.0:
+        raise ValueError(f"threshold must be in (0, 1) and positive in float32, got {threshold}")
+    if min_members < 1:
+        raise ValueError(f"min_members must be >= 1, got {min_members}")
     rel = relative_abundances(profile)
     ids, abundances = select_members(rel, threshold)
 
