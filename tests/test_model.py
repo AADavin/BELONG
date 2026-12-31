@@ -863,18 +863,38 @@ def test_mean_bag_and_sparse_encoder_combination_is_rejected():
 
 
 def test_sparse_encoder_handles_empty_batch():
+    import pytest
     import torch
 
     from core.model import MembershipModel
 
     for use_ab in (True, False):
-        m = MembershipModel(
+        dense = MembershipModel(
+            17, 16, n_layers=1, n_heads=2,
+            gene_encoder="dense", use_abundance=use_ab,
+        )
+        sparse = MembershipModel(
             17, 16, n_layers=1, n_heads=2,
             gene_encoder="sparse", use_abundance=use_ab,
-        ).eval()
+        )
+        sparse.load_state_dict(dense.state_dict())
         width = 17 if use_ab else 16
-        out = m.embed(torch.empty(0, width))
-        assert out.shape == (0, 16)
+        xd = torch.empty(0, width, requires_grad=True)
+        xs = torch.empty(0, width, requires_grad=True)
+        out_d = dense.embed(xd)
+        out_s = sparse.embed(xs)
+        assert out_s.shape == out_d.shape == (0, 16)
+        out_d.sum().backward()
+        out_s.sum().backward()
+        assert xs.grad is not None and torch.equal(xs.grad, xd.grad)
+        assert sparse.embed.mlp[0].weight.grad is not None
+        assert sparse.embed.mlp[0].bias.grad is not None
+        # Direct first-layer backward must also stay attached to autograd.
+        x_dir = torch.empty(0, width, requires_grad=True)
+        sparse.embed._sparse_first_layer(x_dir).sum().backward()
+        assert x_dir.grad is not None
+        with pytest.raises(RuntimeError):
+            sparse.embed(torch.empty(0, width + 5))
 
 
 def test_config_rejects_invalid_and_nan_bounds():
@@ -882,7 +902,7 @@ def test_config_rejects_invalid_and_nan_bounds():
 
     from core.config import DataConfig, ModelConfig, TrainingConfig
 
-    for bad_off in (0.0, -1e-4, float("nan")):
+    for bad_off in (0.0, -1e-4, float("nan"), float("inf")):
         with pytest.raises(ValueError, match="abundance_log_offset"):
             DataConfig(
                 membership_threshold=0.001, rarefaction_depth=100,
@@ -892,6 +912,13 @@ def test_config_rejects_invalid_and_nan_bounds():
     for bad_drop in (-0.1, 1.0, float("nan")):
         with pytest.raises(ValueError, match="dropout"):
             ModelConfig(embed_dim=16, n_layers=1, attention_heads=2, dropout=bad_drop)
+    for field in ("embedding_mlp_hidden_ratio", "classifier_mlp_hidden_ratio"):
+        for bad_ratio in (0.0, -1.0, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match=field):
+                ModelConfig(
+                    embed_dim=16, n_layers=1, attention_heads=2, dropout=0.0,
+                    **{field: bad_ratio},
+                )
     with pytest.raises(ValueError, match="validation_every_k_epochs"):
         TrainingConfig(
             learning_rate=1e-3, weight_decay=0.0, grad_clip=0.0,
@@ -899,7 +926,7 @@ def test_config_rejects_invalid_and_nan_bounds():
             validation_every_k_epochs=0, early_stopping_patience_m=5,
             max_epochs=10, batch_size=4, train_batches_per_epoch=0,
         )
-    for bad_wd in (-1e-4, float("nan")):
+    for bad_wd in (-1e-4, float("nan"), float("inf")):
         with pytest.raises(ValueError, match="weight_decay"):
             TrainingConfig(
                 learning_rate=1e-3, weight_decay=bad_wd, grad_clip=0.0,

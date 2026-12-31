@@ -268,8 +268,6 @@ def _score_baseline_self_excluded(
         if s is None:
             raise RuntimeError("CooccurrencePooled.fit() not called")
         c_uniq = torch.unique(c)
-        if c_uniq.numel() < 2:
-            return torch.zeros(gut_cands.numel(), dtype=torch.float32)
         cnt = s.presence[:, c_uniq].sum(dim=1)                        # [n_samples]
         total_any = (cnt >= 1).sum().to(torch.float32)
         s_m = s.presence[:, gut_cands]                                # [n_samples, |cands|]

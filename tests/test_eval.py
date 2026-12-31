@@ -102,6 +102,17 @@ def test_baseline_scoring_excludes_candidate_and_matches_naive_leave_one_out():
             f"{name} vectorised != naive: {got_mixed} vs {want_mixed}"
         )
 
+    # Duplicate-only community [0, 0]: self-excluded member 0 scores 0.0 while
+    # non-members 1..5 still match naive leave-one-out across all baselines.
+    dup_comm = torch.tensor([0, 0])
+    for name, bl in bls.items():
+        got_dup = _score_baseline_self_excluded(bl, dup_comm, mixed_cands)
+        want_dup = torch.tensor([
+            bl.score_community(dup_comm[dup_comm != int(c)], torch.tensor([int(c)]))[0].item()
+            for c in mixed_cands
+        ])
+        assert torch.allclose(got_dup, want_dup, atol=1e-6), f"{name} dup mismatch"
+
     # Single-member community cannot hold out its only member -> all zeros.
     singleton = torch.tensor([0])
     for name, bl in bls.items():

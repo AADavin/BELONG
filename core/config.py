@@ -23,6 +23,7 @@ Tests can pass a custom path or a custom dict::
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -52,9 +53,9 @@ class DataConfig:
             raise ValueError(f"rarefaction_depth must be > 0, got {self.rarefaction_depth}")
         if self.min_richness_after_rarefaction < 1:
             raise ValueError("min_richness_after_rarefaction must be >= 1")
-        if not (self.abundance_log_offset > 0):
+        if not (math.isfinite(self.abundance_log_offset) and self.abundance_log_offset > 0):
             raise ValueError(
-                f"abundance_log_offset must be > 0, got {self.abundance_log_offset}"
+                f"abundance_log_offset must be finite and > 0, got {self.abundance_log_offset}"
             )
         if not 0 <= self.gene_dropout_rate < 1:
             raise ValueError(f"gene_dropout_rate must be in [0, 1), got {self.gene_dropout_rate}")
@@ -133,8 +134,9 @@ class ModelConfig:
                 f"{self.attention_heads}"
             )
         for ratio_name in ("embedding_mlp_hidden_ratio", "classifier_mlp_hidden_ratio"):
-            if getattr(self, ratio_name) <= 0:
-                raise ValueError(f"{ratio_name} must be > 0, got {getattr(self, ratio_name)}")
+            ratio = getattr(self, ratio_name)
+            if not (math.isfinite(ratio) and ratio > 0):
+                raise ValueError(f"{ratio_name} must be finite and > 0, got {ratio}")
 
 
 @dataclass(frozen=True)
@@ -152,12 +154,12 @@ class TrainingConfig:
     train_batches_per_epoch:    int         # 0 = auto (cover full train set per epoch)
 
     def __post_init__(self) -> None:
-        if not (self.learning_rate > 0):
-            raise ValueError("learning_rate must be > 0")
-        if not (self.weight_decay >= 0):
-            raise ValueError(f"weight_decay must be >= 0, got {self.weight_decay}")
-        if not (self.grad_clip >= 0):
-            raise ValueError(f"grad_clip must be >= 0, got {self.grad_clip}")
+        if not (math.isfinite(self.learning_rate) and self.learning_rate > 0):
+            raise ValueError("learning_rate must be finite and > 0")
+        if not (math.isfinite(self.weight_decay) and self.weight_decay >= 0):
+            raise ValueError(f"weight_decay must be finite and >= 0, got {self.weight_decay}")
+        if not (math.isfinite(self.grad_clip) and self.grad_clip >= 0):
+            raise ValueError(f"grad_clip must be finite and >= 0, got {self.grad_clip}")
         if not 0.0 < self.lr_scheduler_factor < 1.0:
             raise ValueError(
                 f"lr_scheduler_factor must be in (0, 1), got {self.lr_scheduler_factor}"
