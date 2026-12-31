@@ -1,0 +1,48 @@
+cff-version: 1.2.0
+message: >-
+  Please cite this software when using BELONG. If you use the trained
+  checkpoints or reference catalogue, also cite the accompanying dataset
+  (https://doi.org/10.5281/zenodo.25827984).
+type: software
+title: "BELONG: scoring microbial community membership from gene content"
+authors:
+  - family-names: Arellano Davin
+    given-names: Adrian
+    affiliation: Institute of Microbiology, ETH Zürich
+    orcid: "https://orcid.org/0000-0003-4945-4938"
+  - family-names: Zorrilla
+    given-names: Francisco
+    affiliation: Institute of Microbiology, ETH Zürich
+    orcid: "https://orcid.org/0000-0002-6206-8655"
+  - family-names: Malfertheiner
+    given-names: Lukas
+    affiliation: University of Zurich
+    orcid: "https://orcid.org/0000-0002-5697-2007"
+version: "0.2.0"
+date-released: "2026-12-31"
+doi: "10.5281/zenodo.25827875"
+repository-code: "https://github.com/AADavin/BELONG"
+license: MIT
+keywords:
+  - microbiome
+  - metagenomics
+  - microbial ecology
+  - deep learning
+  - gene content
+references:
+  - type: data
+    title: "BELONG: trained weights and reference catalogue for scoring microbial community membership from gene content"
+    authors:
+      - family-names: Arellano Davin
+        given-names: Adrian
+        orcid: "https://orcid.org/0000-0003-4945-4938"
+      - family-names: Zorrilla
+        given-names: Francisco
+        orcid: "https://orcid.org/0000-0002-6206-8655"
+      - family-names: Malfertheiner
+        given-names: Lukas
+        orcid: "https://orcid.org/0000-0002-5697-2007"
+    version: "1.0.0"
+    doi: "10.5281/zenodo.25827984"
+    date-released: "2026-12-31"
+    license: CC-BY-4.0

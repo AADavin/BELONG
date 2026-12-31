@@ -1,29 +1,44 @@
 <p align="center">
-  <img src="assets/belong.png" width="430" alt="BELONG">
+  <img src="assets/belong.png" width="400" alt="BELONG">
+</p>
+
+<p align="center"><strong>Which organisms fit a microbial community?</strong></p>
+
+<p align="center">
+  <a href="https://github.com/AADavin/BELONG/releases/latest"><img alt="Latest software release" src="https://img.shields.io/github/v/release/AADavin/BELONG?label=release&amp;color=08747D"></a>
+  <a href="https://github.com/AADavin/BELONG/actions/workflows/tests.yml"><img alt="Tests on main" src="https://github.com/AADavin/BELONG/actions/workflows/tests.yml/badge.svg?branch=main"></a>
+  <a href="pyproject.toml"><img alt="Python 3.10 or later" src="https://img.shields.io/badge/python-3.10%2B-08747D"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-08747D"></a>
+</p>
+<p align="center">
+  <a href="https://doi.org/10.5281/zenodo.25827875"><img alt="Software DOI 10.5281/zenodo.25827875" src="https://img.shields.io/badge/software_DOI-10.5281%2Fzenodo.25827875-08747D"></a>
+  <a href="https://doi.org/10.5281/zenodo.25827984"><img alt="Model DOI 10.5281/zenodo.25827984" src="https://img.shields.io/badge/model_DOI-10.5281%2Fzenodo.25827984-D65B36"></a>
 </p>
 
 <p align="center">
-  <strong>Which organisms fit a microbial community?</strong><br>
-  <a href="https://doi.org/10.5281/zenodo.25827875">Software 0.2.0</a> ·
-  <a href="https://doi.org/10.5281/zenodo.25827984">Weights and catalogue 1.0.0</a> ·
-  <a href="core/adapter/README.md">Python API</a>
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#score-a-profile">Score a profile</a> ·
+  <a href="core/adapter/README.md">Python API</a> ·
+  <a href="#citation-and-credits">Cite BELONG</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-BELONG ranks candidate organisms using their gene content and the gene
-content and relative abundances of the community’s members. During training,
-the model sees a community with two members hidden and learns to identify
-one of them among alternative candidates.
+BELONG ranks candidate organisms by how well their gene content fits a
+microbial community. It uses the gene families present in each organism
+and the relative abundances of community members. During training, BELONG
+learns to recover one of two hidden members from a set of candidates.
 
-The human gut model was trained across **66,428 communities from 215 studies**.
-Its reference catalogue covers **16,238 organisms** profiled with mOTUs v4.0.
+| Human gut communities | Studies | Organisms | KEGG orthologues |
+| ---: | ---: | ---: | ---: |
+| 66,428 | 215 | 16,238 | 11,063 |
 
 ## Quick start
 
-Run the following commands in an empty directory on macOS or Linux with
-Python 3.12, `curl` and `shasum`. The example uses the published CPU-compatible
-wheel and one trained checkpoint. No sample data or GPU is required.
+Try a trained model on a CPU with synthetic inputs. You need Python 3.10 or
+later, `curl` and `shasum`. Run these commands in an empty directory on
+macOS or Linux. Keep the virtual environment active for the rest of the guide.
 
-### 1. Install BELONG
+### 1. Install the published wheel
 
 ```sh
 python3 -m venv .venv
@@ -34,8 +49,7 @@ echo 'e7fc15c46a8a1e38a00b0d104844f33d8dce51619a61abaa3a5a8782bdcbe36d  belong-0
   python -m pip install ./belong-0.2.0-py3-none-any.whl
 ```
 
-Alternatively, clone [this repository](https://github.com/AADavin/BELONG)
-and run `python -m pip install .` from its root in an activated virtual environment.
+For a source installation, see [Development](#development).
 
 ### 2. Try a trained checkpoint
 
@@ -47,15 +61,26 @@ echo 'ac6aff99f3a8ebabaf20c3743714ca667e78e42d18abb9d69bd46730eb749cc5  weights/
   belong demo --weights weights/belong-gut-p001_fold0_best.pt
 ```
 
-Expect `"synthetic": true`, `"members": 12` and a score near **−1.81508**.
-This example scores one synthetic candidate against 12 synthetic members.
-Compare scores for different candidates in the same community using the same
-checkpoint. A higher logit indicates a better fit. Scores do not establish
-causal interactions or estimate the probability of colonisation.
+The demo scores one synthetic candidate against 12 synthetic members.
+With fold 0, the result should look like this. The last few digits can vary.
 
-### 3. Download the reference catalogue
+```json
+{
+  "score": -1.81508,
+  "members": 12,
+  "dropped_abundance": 0.0,
+  "unassigned_fraction": 0.0,
+  "synthetic": true
+}
+```
 
-For a real profile, download the matching organism and gene family table.
+## Score a profile
+
+Use a single **mOTUs v4.0** sample and the matching **belong-gut-p001**
+reference catalogue. The catalogue maps organism IDs to gene families.
+BELONG checks its contents and ordering before scoring.
+
+### Download the reference catalogue
 
 ```sh
 curl -fL --retry 4 -o weights/catalogue.npz \
@@ -68,11 +93,7 @@ Check that each file reports `OK` before using it. You can also download the
 and verify all five folds and supporting files with
 `(cd weights && shasum -a 256 -c SHA256SUMS)`.
 
-## Score one candidate in a profile
-
-You need the exact **belong-gut-p001** reference catalogue and a single
-sample profiled with **mOTUs v4.0**. The weights alone cannot map organism
-IDs to gene content. The CLI checks the catalogue contents and ordering.
+### Prepare your sample
 
 1. Prepare a two-column TSV with the optional header `motu_id` and `count`.
    Use one bare mOTU ID per row and a finite, non-negative count or abundance.
@@ -88,18 +109,30 @@ belong score --weights weights/belong-gut-p001_fold0_best.pt \
   --catalogue weights/catalogue.npz --profile sample.tsv --candidate "${CANDIDATE:?Set CANDIDATE first}"
 ```
 
-Membership starts at 0.1% of the **whole sample**, including unassigned
-reads. At least ten members must have catalogue rows. Member abundances
-retain their whole-sample scale. Check `dropped_abundance`, the fraction
-of the sample above threshold without catalogue rows. A large value means
-the model sees a partial community. The reported `unassigned_fraction`
-includes this dropped fraction, below-threshold rows and the unassigned bin.
+### Interpret the result
+
+Compare candidates in the same community using the same checkpoint.
+A higher score indicates a better fit. The logit does not measure the
+probability of colonisation or establish a causal interaction.
+
+| Output | Meaning |
+| --- | --- |
+| `score` | Raw model logit for the candidate. |
+| `members` | Organisms with catalogue rows at or above 0.1% of the whole sample, including unassigned reads in the denominator. At least ten are required. |
+| `dropped_abundance` | Fraction of the sample at or above the threshold with no catalogue row. Large values mean BELONG sees only part of the community. |
+| `unassigned_fraction` | Fraction outside the retained members, including the unassigned bin, below-threshold rows and dropped abundance. |
+| `synthetic` | `true` for the demo and `false` for a supplied profile. |
+
+<details>
+<summary>Reference catalogue format</summary>
 
 The catalogue is a NumPy archive containing ordered Unicode arrays
 `motu_ids` (16,238) and `ko_ids` (11,063) and a binary `uint8` matrix
 `features` (16,238 × 11,063). The historical feature name `20K` refers to
 these 11,063 KEGG orthologues. Equal dimensions alone do not establish
 compatibility. See [the Python interface](core/adapter/README.md).
+
+</details>
 
 ## Choose a checkpoint
 
@@ -112,10 +145,12 @@ The five models are separate fits. No full-cohort fit is included.
 
 ## Development
 
-From the repository root, run the offline suite without model files or training data.
+Clone the repository and activate a virtual environment. From the repository
+root, install the test dependencies and run the offline suite. It requires
+no model files or training data.
 
 ```sh
-python -m pip install '.[test]'
+python -m pip install -e '.[test]'
 python -m pytest -q -m 'not needs_data'
 ```
 
@@ -127,7 +162,8 @@ training format. Use the catalogue described above for inference.
 
 ## Citation and credits
 
-Please cite both releases when using the trained model.
+Use [CITATION.cff](CITATION.cff) to cite the software. If you use the trained
+model, please also cite the weights and catalogue.
 
 | Release | DOI | Licence |
 | --- | --- | --- |
