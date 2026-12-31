@@ -230,15 +230,18 @@ class EmbeddingMLP(nn.Module):
         if not self.has_abundance:
             # every column is a binary gene, so the whole first layer is the bag sum
             flat_all = x.reshape(-1, x.shape[-1])
+            if flat_all.shape[0] == 0:
+                return x.new_empty(*x.shape[:-1], lin.out_features)
             nz_all = flat_all.nonzero(as_tuple=False)
             counts_all = torch.bincount(nz_all[:, 0], minlength=flat_all.shape[0])
             off_all = torch.cat([counts_all.new_zeros(1), counts_all.cumsum(0)[:-1]])
-            lin0 = self.mlp[0]
             bagged = torch.nn.functional.embedding_bag(
-                nz_all[:, 1], lin0.weight.t(), off_all, mode="sum") + lin0.bias
+                nz_all[:, 1], lin.weight.t(), off_all, mode="sum") + lin.bias
             return bagged.reshape(*x.shape[:-1], -1)
         genes, abund = x[..., :-1], x[..., -1:]
         flat = genes.reshape(-1, genes.shape[-1])
+        if flat.shape[0] == 0:
+            return x.new_empty(*genes.shape[:-1], lin.out_features)
         nz = flat.nonzero(as_tuple=False)
         # EmbeddingBag sums the rows of W.T it is given, per bag; bags are the flattened
         # organisms, in order, so offsets are simply where each organism's genes start.
@@ -344,6 +347,11 @@ class MembershipModel(nn.Module):
         if self.community_repr not in ("set", "mean_bag"):
             raise ValueError(
                 f"community_repr must be set|mean_bag, got {self.community_repr!r}")
+        if self.community_repr == "mean_bag" and self.gene_encoder == "sparse":
+            raise ValueError(
+                "gene_encoder='sparse' assumes binary gene vectors and cannot be combined "
+                "with community_repr='mean_bag' (averaged inputs are continuous)"
+            )
         embed_in = in_dim if self.use_abundance else in_dim - 1
         self.embed = EmbeddingMLP(embed_in, embed_dim,
                                   hidden_ratio=embedding_mlp_hidden_ratio,

@@ -51,11 +51,15 @@ class DataConfig:
         if self.rarefaction_depth <= 0:
             raise ValueError(f"rarefaction_depth must be > 0, got {self.rarefaction_depth}")
         if self.min_richness_after_rarefaction < 1:
-            raise ValueError(f"min_richness_after_rarefaction must be >= 1")
+            raise ValueError("min_richness_after_rarefaction must be >= 1")
+        if not (self.abundance_log_offset > 0):
+            raise ValueError(
+                f"abundance_log_offset must be > 0, got {self.abundance_log_offset}"
+            )
         if not 0 <= self.gene_dropout_rate < 1:
             raise ValueError(f"gene_dropout_rate must be in [0, 1), got {self.gene_dropout_rate}")
         if self.u_pool_sampling_max_tries < 1:
-            raise ValueError(f"u_pool_sampling_max_tries must be >= 1")
+            raise ValueError("u_pool_sampling_max_tries must be >= 1")
         if self.masked_lm_n_mask < 2:
             raise ValueError(f"masked_lm_n_mask must be >= 2 (target + >=1 confounder), got {self.masked_lm_n_mask}")
 
@@ -103,8 +107,17 @@ class ModelConfig:
                     f"{getattr(self, name)!r} in the checkpoint. Leave it at {default!r}.")
         if self.readout not in ("cross_attention", "mean", "max"):
             raise ValueError(f"readout must be cross_attention|mean|max, got {self.readout!r}")
+        if self.community_repr not in ("set", "mean_bag"):
+            raise ValueError(f"community_repr must be set|mean_bag, got {self.community_repr!r}")
         if self.gene_encoder not in ("dense", "sparse", "pathway"):
             raise ValueError(f"gene_encoder must be dense|sparse|pathway, got {self.gene_encoder!r}")
+        if self.community_repr == "mean_bag" and self.gene_encoder == "sparse":
+            raise ValueError(
+                "gene_encoder='sparse' assumes binary gene vectors and cannot be combined "
+                "with community_repr='mean_bag' (averaged inputs are continuous)"
+            )
+        if not 0.0 <= self.dropout < 1.0:
+            raise ValueError(f"dropout must be in [0, 1), got {self.dropout}")
         if self.pathway_dim <= 0:
             raise ValueError(f"pathway_dim must be > 0, got {self.pathway_dim}")
         if self.embed_dim <= 0:
@@ -139,12 +152,32 @@ class TrainingConfig:
     train_batches_per_epoch:    int         # 0 = auto (cover full train set per epoch)
 
     def __post_init__(self) -> None:
-        if self.learning_rate <= 0:
+        if not (self.learning_rate > 0):
             raise ValueError("learning_rate must be > 0")
+        if not (self.weight_decay >= 0):
+            raise ValueError(f"weight_decay must be >= 0, got {self.weight_decay}")
+        if not (self.grad_clip >= 0):
+            raise ValueError(f"grad_clip must be >= 0, got {self.grad_clip}")
+        if not 0.0 < self.lr_scheduler_factor < 1.0:
+            raise ValueError(
+                f"lr_scheduler_factor must be in (0, 1), got {self.lr_scheduler_factor}"
+            )
+        if self.lr_scheduler_patience < 0:
+            raise ValueError(
+                f"lr_scheduler_patience must be >= 0, got {self.lr_scheduler_patience}"
+            )
+        if self.validation_every_k_epochs < 1:
+            raise ValueError(
+                f"validation_every_k_epochs must be >= 1, got {self.validation_every_k_epochs}"
+            )
         if self.batch_size < 1:
             raise ValueError("batch_size must be >= 1")
         if self.max_epochs < 1:
             raise ValueError("max_epochs must be >= 1")
+        if self.train_batches_per_epoch < 0:
+            raise ValueError(
+                f"train_batches_per_epoch must be >= 0, got {self.train_batches_per_epoch}"
+            )
         # ⛔ EARLY STOPPING MUST OUTLAST THE LR SCHEDULE, OR THE SCHEDULE NEVER RUNS.
         # ReduceLROnPlateau needs `lr_scheduler_patience + 1` validations without
         # improvement before it halves anything, and a validation happens every
