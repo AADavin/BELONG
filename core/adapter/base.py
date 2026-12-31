@@ -59,7 +59,11 @@ def _as_f32(x: ArrayLike) -> torch.Tensor:
     if isinstance(x, torch.Tensor):
         t = x.detach().to(dtype=torch.float32, device="cpu")
     else:
-        t = torch.as_tensor(np.asarray(x, dtype=np.float32))
+        arr = np.asarray(x, dtype=np.float32)
+        if not arr.flags.writeable or any(s < 0 for s in arr.strides):
+            t = torch.from_numpy(arr.copy())
+        else:
+            t = torch.as_tensor(arr)
     return t.contiguous()
 
 
@@ -118,6 +122,10 @@ class Community:
                 f"member_abundances K={self.member_abundances.shape[0]} != "
                 f"member_features K={self.member_features.shape[0]}"
             )
+        if not torch.isfinite(self.member_features).all():
+            raise AdapterError("member_features must contain only finite values")
+        if not torch.isfinite(self.member_abundances).all() or (self.member_abundances < 0).any():
+            raise AdapterError("member_abundances must be finite and non-negative")
         if self.unassigned_fraction is not None:
             u = float(self.unassigned_fraction)
             if not (0.0 <= u <= 1.0):

@@ -42,14 +42,14 @@ the model was trained):
   * Communities with K < 2 cannot have a member held out → degenerate; the
     adapter returns 0.0 for those (mirrors the K<2 zeros in ``eval.py``).
 
-ε = ``cfg.data.abundance_log_offset`` (1e-4); threshold =
-``cfg.data.abundance_log_offset``; the membership cutoff comes from the
+ε = ``cfg.data.abundance_log_offset`` (1e-4); the membership cutoff comes from the
 CHECKPOINT (the dataset it trained on), never from ``configs/model.yaml``.
 """
 from __future__ import annotations
 
 import contextlib
 import math
+import zlib
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
@@ -163,6 +163,7 @@ class MaskedLMAdapter(ModelAdapter):
         # SAME catalogue object (e.g. rank_displacement: 3×N calls on one catN).
         # Cache the prepared [N, in_dim] device tensor keyed on the array's
         # identity+shape+dtype so we transfer/prepare it once, not per call.
+        self._cat_cache_src = None
         self._cat_cache_key = None
         self._cat_cache_rows = None
         self._cat_cache_emb = None
@@ -309,6 +310,8 @@ class MaskedLMAdapter(ModelAdapter):
         mask = member_mask_1d.unsqueeze(0)                                 # [1, K]
         n = x_cand_2d.shape[0]
         out = torch.empty(n, dtype=torch.float32, device=self.device)
+        if n == 0:
+            return out
         chunk = self._chunk_size(n)
         with self._autocast_ctx():
             ctx = self.model.encode_community(
@@ -332,19 +335,78 @@ class MaskedLMAdapter(ModelAdapter):
         out = logits if logits_flag else torch.sigmoid(logits)
         return out.detach().cpu().numpy().astype(np.float64)
 
+    @staticmethod
+    def _is_strictly_readonly_ndarray(arr: np.ndarray) -> bool:
+        """True only when arr and every backing ndarray in its .base chain are read-only."""
+        cur: object = arr
+        while isinstance(cur, np.ndarray):
+            if cur.flags.writeable:
+                return False
+            if cur.flags.owndata:
+                return True
+            cur = cur.base
+        return False
+
+    @classmethod
+    def _catalogue_cache_key(cls, catalogue_features: ArrayLike):
+        """Return a mutation-safe cache key for Tensor / ndarray inputs, or None.
+
+        PyTorch tensors are guarded by ``_version`` (invalidated by all standard
+        in-place PyTorch operations; external edits through a shared NumPy buffer
+        bypass PyTorch's version counter). Strictly read-only NumPy arrays hit in
+        O(1); C-contiguous writeable NumPy arrays are verified with CRC-32;
+        non-contiguous writeable NumPy views and Python sequences are not cached.
+        """
+        if isinstance(catalogue_features, torch.Tensor):
+            return (
+                "torch",
+                tuple(catalogue_features.shape),
+                str(catalogue_features.dtype),
+                str(catalogue_features.device),
+                int(catalogue_features.data_ptr()),
+                int(catalogue_features._version),
+            )
+        if isinstance(catalogue_features, np.ndarray):
+            if cls._is_strictly_readonly_ndarray(catalogue_features):
+                return (
+                    "np_ro",
+                    catalogue_features.shape,
+                    str(catalogue_features.dtype),
+                    int(catalogue_features.ctypes.data),
+                )
+            if not catalogue_features.flags.c_contiguous:
+                return None
+            crc = (
+                0
+                if catalogue_features.nbytes == 0
+                else zlib.crc32(memoryview(catalogue_features).cast("B"))
+            )
+            return (
+                "np_rw",
+                catalogue_features.shape,
+                str(catalogue_features.dtype),
+                int(catalogue_features.ctypes.data),
+                crc,
+            )
+        return None
+
     def _catalogue_rows(self, catalogue_features: ArrayLike) -> torch.Tensor:
         """Prepare (and cache) the catalogue's ``[N, in_dim]`` device tensor.
 
-        Keyed on the array's identity+shape+dtype: ``score_all`` is called many
-        times with the *same* catalogue object (rank_displacement scores one
-        ``catN`` under intact/ablated/null), so we transfer + append the
-        placeholder log-abundance once and reuse the GPU tensor. Pure cache —
-        identical bytes to re-preparing it. The candidate-row content does not
-        depend on the community, so this is always safe to share."""
-        key = (id(catalogue_features),
-               getattr(catalogue_features, "shape", None),
-               str(getattr(catalogue_features, "dtype", None)))
-        if self._cat_cache_key == key and self._cat_cache_rows is not None:
+        Holds a reference to the active source object (preventing ``id()`` reuse
+        after temporary arrays are freed) and guards against in-place mutations
+        via ``Tensor._version``, strict read-only NumPy ownership, or CRC-32 for
+        C-contiguous writeable NumPy arrays. Pass a ``torch.Tensor`` or set
+        ``arr.flags.writeable = False`` on an owned NumPy catalogue for zero-copy,
+        O(1) cache hits across repeated sweeps.
+        """
+        key = self._catalogue_cache_key(catalogue_features)
+        if (
+            key is not None
+            and catalogue_features is self._cat_cache_src
+            and self._cat_cache_key == key
+            and self._cat_cache_rows is not None
+        ):
             return self._cat_cache_rows
         cat = as_2d_f32(catalogue_features, name="catalogue_features")
         self._check_feature_dim(cat.shape[1], where="score_all")
@@ -352,9 +414,16 @@ class MaskedLMAdapter(ModelAdapter):
         # Only ONE catalogue is cached at a time: a miss OVERWRITES the previous tensor (the old one is
         # dropped, freed once unreferenced), so alternating between two catalogue objects just re-prepares
         # each call (no speedup, no unbounded GPU growth). The experiments score one catN per run → all hits.
-        self._cat_cache_key = key
-        self._cat_cache_rows = rows
-        self._cat_cache_emb = None          # recomputed lazily for the new catalogue
+        if key is not None:
+            self._cat_cache_src = catalogue_features
+            self._cat_cache_key = key
+            self._cat_cache_rows = rows
+            self._cat_cache_emb = None          # recomputed lazily for the new catalogue
+        else:
+            self._cat_cache_src = None
+            self._cat_cache_key = None
+            self._cat_cache_rows = None
+            self._cat_cache_emb = None
         return rows
 
     def _catalogue_embedding(self, rows: torch.Tensor) -> "torch.Tensor | None":
@@ -470,14 +539,20 @@ class MaskedLMAdapter(ModelAdapter):
             if h is not None:
                 self._validate_holdout(h, community.K)
                 by_pos[int(h)].append(i)
+        empty_mask = np.zeros(B, dtype=bool)
         for pos, idxs in by_pos.items():
             if community.K < 2:
-                out[idxs] = 0.0
+                empty_mask[idxs] = True
                 continue
             mask = full_mask.clone()
             mask[pos] = False
             out[idxs] = self._score_logits(x_members, x_global, mask, x_cand_all[idxs])
-        return self._finish(out, logits)
+        result = self._finish(out, logits)
+        if empty_mask.any():
+            # Emptied-community rows read 0.0 in both spaces, matching score_candidate
+            # and score_candidate_multimask (do not turn 0.0 logit into sigmoid(0)=0.5).
+            result[empty_mask] = 0.0
+        return result
 
     @torch.no_grad()
     def score_candidate_multimask(
@@ -578,7 +653,26 @@ class MaskedLMAdapter(ModelAdapter):
         # Prepared, GPU-resident, cached catalogue rows (transfer/prep once).
         x_cand_all = self._catalogue_rows(catalogue_features)              # [N, in_dim]
         N = int(x_cand_all.shape[0])
-        if community.K == 0:
+
+        pos, cols = [], []
+        if member_catalogue_indices is not None:
+            mci = np.asarray(member_catalogue_indices).reshape(-1)
+            if mci.shape[0] != community.K:
+                raise ValueError(
+                    f"member_catalogue_indices length {mci.shape[0]} != K {community.K}"
+                )
+            for p in range(community.K):
+                c = int(mci[p])
+                if c < 0:
+                    continue  # member p is not in the catalogue
+                if not (0 <= c < N):
+                    raise ValueError(
+                        f"member_catalogue_indices[{p}]={c} out of range [0, {N})"
+                    )
+                pos.append(p)
+                cols.append(c)
+
+        if community.K == 0 or N == 0:
             return np.zeros(N, dtype=np.float64)
 
         x_members, x_global = self._build_community_inputs(community)
@@ -590,28 +684,20 @@ class MaskedLMAdapter(ModelAdapter):
 
         # Self-exclude members: re-score each member's catalogue row with that
         # member masked out. Batched over members (one encode per sub-batch)
-        # instead of one encode per member — identical result, ≪ encodes.
-        if member_catalogue_indices is not None and community.K >= 2:
-            mci = np.asarray(member_catalogue_indices).reshape(-1)
-            if mci.shape[0] != community.K:
-                raise ValueError(
-                    f"member_catalogue_indices length {mci.shape[0]} != K {community.K}"
-                )
-            pos, cols = [], []
-            for p in range(community.K):
-                c = int(mci[p])
-                if c < 0:
-                    continue  # member p is not in the catalogue
-                if not (0 <= c < N):
-                    raise ValueError(
-                        f"member_catalogue_indices[{p}]={c} out of range [0, {N})"
-                    )
-                pos.append(p)
-                cols.append(c)
-            if pos:
+        # instead of one encode per member: identical result, fewer encodes.
+        empty_cols: list[int] = []
+        if pos:
+            if community.K < 2:
+                empty_cols = cols
+            else:
                 col_idx = torch.as_tensor(cols, dtype=torch.long, device=self.device)
                 excl = self._score_self_excluded(
                     x_members, x_global, pos, x_cand_all.index_select(0, col_idx)
                 )
                 out[col_idx] = excl
-        return self._finish(out, logits)
+        result = self._finish(out, logits)
+        if empty_cols:
+            # Masking the sole member empties the community: return 0.0 in both spaces,
+            # matching score_candidate(..., held_out_index=0).
+            result[empty_cols] = 0.0
+        return result
