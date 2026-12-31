@@ -21,18 +21,6 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<table>
-  <tr>
-    <td align="center" width="100%">
-      <strong>Gene content predicts membership compatibility within gut microbiomes</strong><br>
-      Adrián A. Davín<sup>*</sup>, Francisco Zorrilla<sup>*</sup>, Lukas Malfertheiner<sup>*</sup>,<br>
-      Janko Tackmann, Matteo Peluso, Christian von Mering and Shinichi Sunagawa<br>
-      <em>Manuscript in preparation</em><br>
-      <sub>* These authors contributed equally.</sub>
-    </td>
-  </tr>
-</table>
-
 BELONG ranks candidate organisms by how well their gene content fits a
 microbial community. It uses the gene families present in each organism
 and the relative abundances of community members. During training, BELONG
@@ -198,3 +186,17 @@ presence and ordered the features to match the trained model.
   &nbsp; · &nbsp;
   <a href="https://nccr-microbiomes.ch/"><strong>NCCR Microbiomes</strong></a>
 </p>
+
+<div align="center">
+  <table align="center">
+    <tr>
+      <td align="center">
+        <strong>Gene content predicts membership compatibility within gut microbiomes</strong><br>
+        Adrián A. Davín<sup>*</sup>, Francisco Zorrilla<sup>*</sup>, Lukas Malfertheiner<sup>*</sup>,<br>
+        Janko Tackmann, Matteo Peluso, Christian von Mering and Shinichi Sunagawa<br>
+        <em>Manuscript in preparation</em><br>
+        <sub>* These authors contributed equally.</sub>
+      </td>
+    </tr>
+  </table>
+</div>
