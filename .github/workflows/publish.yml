@@ -1,0 +1,38 @@
+name: Publish BELONG to PyPI
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pypi-belong
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'AADavin/BELONG' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/belong/0.3.0/
+    permissions:
+      id-token: write
+    steps:
+      # Publish the same wheel archived on Zenodo. Update both values for a new release.
+      - name: Download the release wheel and verify its SHA-256 digest
+        env:
+          VERSION: '0.3.0'
+          SHA256: c695d0bece77063a1e6abc196b8405de2f8d9926f2b540a65537cf3811727afd
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir dist
+          wheel="belong-${VERSION}-py3-none-any.whl"
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+            --output "dist/$wheel" \
+            "https://github.com/AADavin/BELONG/releases/download/v${VERSION}/$wheel"
+          echo "$SHA256  dist/$wheel" | sha256sum --check --strict
+      - name: Publish the verified wheel using PyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
