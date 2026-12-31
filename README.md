@@ -32,7 +32,7 @@ learns to recover one of two hidden members from a set of candidates.
 
 ## Quick start
 
-Install [BELONG 0.3.0](https://github.com/AADavin/BELONG/releases/tag/v0.3.0)
+Install [BELONG from PyPI](https://pypi.org/project/belong/)
 and download the [trained model and catalogue](https://doi.org/10.5281/zenodo.25827984).
 If you already have verified files in `./weights/`, the downloader reuses them.
 
@@ -42,7 +42,7 @@ or later. The demo runs on a CPU and needs no sample data.
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install 'https://github.com/AADavin/BELONG/releases/download/v0.3.0/belong-0.3.0-py3-none-any.whl'
+pip install belong
 belong download
 belong demo
 ```
