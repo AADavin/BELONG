@@ -66,3 +66,43 @@ def test_evaluate_random_model_lifts_finite():
         # otherwise must be finite.
         if out[f"lift_over_{name}"]["n"] > 0:
             assert torch.isfinite(torch.tensor(m)), f"lift {name} = {m} not finite"
+
+
+def test_baseline_scoring_excludes_candidate_and_matches_naive_leave_one_out():
+    """Vectorised self-exclusion must eliminate self-co-occurrence leakage and match
+    explicit leave-one-out scoring across all five baselines."""
+    from core.baselines import all_baselines
+    from core.eval import _score_baseline_self_excluded
+
+    # Training communities: {0, 1}, {2, 3}, {1, 2, 4}, {3, 4, 5}.
+    # mOTU 0 never co-occurs with 2 or 3.
+    train = [
+        (torch.tensor([0, 1]), torch.tensor([0.5, 0.5])),
+        (torch.tensor([2, 3]), torch.tensor([0.5, 0.5])),
+        (torch.tensor([1, 2, 4]), torch.tensor([0.4, 0.3, 0.3])),
+        (torch.tensor([3, 4, 5]), torch.tensor([0.4, 0.3, 0.3])),
+    ]
+    bls = {name: bl.fit(train, 6) for name, bl in all_baselines().items()}
+
+    # Held-out community {0, 2, 3}: mOTU 0 has zero co-occurrence with {2, 3}.
+    comm = torch.tensor([0, 2, 3])
+    mixed_cands = torch.tensor([0, 2, 3, 4, 5])
+    for name, bl in bls.items():
+        got_members = _score_baseline_self_excluded(bl, comm, comm)
+        if name != "prevalence":
+            assert got_members[0].item() == 0.0, f"{name} leaked self-co-occurrence"
+            assert got_members[1].item() > 0.0 and got_members[2].item() > 0.0
+
+        got_mixed = _score_baseline_self_excluded(bl, comm, mixed_cands)
+        want_mixed = torch.tensor([
+            bl.score_community(comm[comm != int(c)], torch.tensor([int(c)]))[0].item()
+            for c in mixed_cands
+        ])
+        assert torch.allclose(got_mixed, want_mixed, atol=1e-6), (
+            f"{name} vectorised != naive: {got_mixed} vs {want_mixed}"
+        )
+
+    # Single-member community cannot hold out its only member -> all zeros.
+    singleton = torch.tensor([0])
+    for name, bl in bls.items():
+        assert _score_baseline_self_excluded(bl, singleton, singleton).item() == 0.0
