@@ -16,15 +16,15 @@ jobs:
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/project/belong/0.3.0/
+      url: https://pypi.org/project/belong/0.3.1/
     permissions:
       id-token: write
     steps:
       # Publish the same wheel archived on Zenodo. Update both values for a new release.
       - name: Download the release wheel and verify its SHA-256 digest
         env:
-          VERSION: '0.3.0'
-          SHA256: c695d0bece77063a1e6abc196b8405de2f8d9926f2b540a65537cf3811727afd
+          VERSION: '0.3.1'
+          SHA256: 4d43cc310526cbf783a6d5940cc5ca794f310dd54b4b97377045575bd2365142
         shell: bash
         run: |
           set -euo pipefail

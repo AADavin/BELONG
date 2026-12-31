@@ -18,9 +18,9 @@ authors:
     given-names: Lukas
     affiliation: University of Zurich
     orcid: "https://orcid.org/0000-0002-5697-2007"
-version: "0.3.0"
+version: "0.3.1"
 date-released: "2026-12-31"
-doi: "10.5281/zenodo.25830662"
+doi: "10.5281/zenodo.25840232"
 repository-code: "https://github.com/AADavin/BELONG"
 license: MIT
 keywords:

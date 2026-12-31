@@ -9,7 +9,7 @@
   <a href="https://github.com/AADavin/BELONG/blob/main/LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-08747D"></a>
 </p>
 <p align="center">
-  <a href="https://doi.org/10.5281/zenodo.25830662"><img alt="Software DOI 10.5281/zenodo.25830662" src="https://img.shields.io/badge/software_DOI-10.5281%2Fzenodo.25830662-08747D"></a>
+  <a href="https://doi.org/10.5281/zenodo.25840232"><img alt="Software DOI 10.5281/zenodo.25840232" src="https://img.shields.io/badge/software_DOI-10.5281%2Fzenodo.25840232-08747D"></a>
   <a href="https://doi.org/10.5281/zenodo.25827984"><img alt="Model DOI 10.5281/zenodo.25827984" src="https://img.shields.io/badge/model_DOI-10.5281%2Fzenodo.25827984-D65B36"></a>
 </p>
 
@@ -169,7 +169,7 @@ model, please also cite the weights and catalogue.
 
 | Release | DOI | Licence |
 | --- | --- | --- |
-| BELONG software 0.3.0 | [10.5281/zenodo.25830662](https://doi.org/10.5281/zenodo.25830662) | [MIT](https://github.com/AADavin/BELONG/blob/main/LICENSE) |
+| BELONG software 0.3.1 | [10.5281/zenodo.25840232](https://doi.org/10.5281/zenodo.25840232) | [MIT](https://github.com/AADavin/BELONG/blob/main/LICENSE) |
 | Trained weights and catalogue 1.0.0 | [10.5281/zenodo.25827984](https://doi.org/10.5281/zenodo.25827984) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 **Release authors** · Adrian Arellano Davin, Francisco Zorrilla and Lukas Malfertheiner

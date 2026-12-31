@@ -3,6 +3,27 @@
 This log tracks the BELONG software. The trained weights and reference catalogue
 have their own [version history on Zenodo](https://doi.org/10.5281/zenodo.25827984).
 
+## [0.3.1] · 2026-12-31
+
+- Fix stale catalogue scores after NumPy edits and support tensors created in
+  PyTorch inference mode. Unchanged contiguous arrays still reuse prepared rows.
+- Prevent concurrent downloads from overwriting files without `--force`,
+  including on filesystems without hard links. Retry interrupted transfers.
+- Recognise numeric sample IDs in profile headers, report invalid catalogues
+  more clearly and show the installed version with `belong --version`.
+- Correct self-exclusion for single-member communities and handle empty
+  catalogues. Reject the incompatible sparse encoder and mean-bag combination.
+- In `core.eval.evaluate`, exclude the candidate from its own co-occurrence
+  context. In `core.metrics`, handle ties independently of input order. These
+  changes can affect comparisons with earlier evaluations. The masked-member
+  Hit@1 and Hit@10 calculations in `core.masked_lm` are unchanged.
+
+Thanks to [Francisco Zorrilla](https://github.com/franciscozorrilla) for
+[#1](https://github.com/AADavin/BELONG/pull/1) and
+[#2](https://github.com/AADavin/BELONG/pull/2).
+
+[Software archive](https://doi.org/10.5281/zenodo.25840232)
+
 ## [0.3.0] · 2026-12-31
 
 - `belong download` fetches and verifies the five gut model checkpoints and
@@ -42,6 +63,7 @@ have their own [version history on Zenodo](https://doi.org/10.5281/zenodo.258279
 
 [Software archive](https://doi.org/10.5281/zenodo.23857113)
 
+[0.3.1]: https://github.com/AADavin/BELONG/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/AADavin/BELONG/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AADavin/BELONG/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AADavin/BELONG/tree/v0.1.0
