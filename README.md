@@ -9,7 +9,7 @@
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-08747D"></a>
 </p>
 <p align="center">
-  <a href="https://doi.org/10.5281/zenodo.25827875"><img alt="Software DOI 10.5281/zenodo.25827875" src="https://img.shields.io/badge/software_DOI-10.5281%2Fzenodo.25827875-08747D"></a>
+  <a href="https://doi.org/10.5281/zenodo.25830662"><img alt="Software DOI 10.5281/zenodo.25830662" src="https://img.shields.io/badge/software_DOI-10.5281%2Fzenodo.25830662-08747D"></a>
   <a href="https://doi.org/10.5281/zenodo.25827984"><img alt="Model DOI 10.5281/zenodo.25827984" src="https://img.shields.io/badge/model_DOI-10.5281%2Fzenodo.25827984-D65B36"></a>
 </p>
 
@@ -32,9 +32,9 @@ learns to recover one of two hidden members from a set of candidates.
 
 ## Quick start
 
-Install the development version from GitHub to use `belong download`.
-The [archived 0.2.0 release](https://github.com/AADavin/BELONG/tree/v0.2.0#quick-start)
-uses manual downloads. Both versions use the same model files.
+Install [BELONG 0.3.0](https://github.com/AADavin/BELONG/releases/tag/v0.3.0)
+and download the [trained model and catalogue](https://doi.org/10.5281/zenodo.25827984).
+If you already have verified files in `./weights/`, the downloader reuses them.
 
 In an empty directory on macOS or Linux, run the following with Python 3.10
 or later. The demo runs on a CPU and needs no sample data.
@@ -42,7 +42,7 @@ or later. The demo runs on a CPU and needs no sample data.
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install 'https://github.com/AADavin/BELONG/archive/refs/heads/main.zip'
+python -m pip install 'https://github.com/AADavin/BELONG/releases/download/v0.3.0/belong-0.3.0-py3-none-any.whl'
 belong download
 belong demo
 ```
@@ -169,7 +169,7 @@ model, please also cite the weights and catalogue.
 
 | Release | DOI | Licence |
 | --- | --- | --- |
-| BELONG software 0.2.0 | [10.5281/zenodo.25827875](https://doi.org/10.5281/zenodo.25827875) | [MIT](LICENSE) |
+| BELONG software 0.3.0 | [10.5281/zenodo.25830662](https://doi.org/10.5281/zenodo.25830662) | [MIT](LICENSE) |
 | Trained weights and catalogue 1.0.0 | [10.5281/zenodo.25827984](https://doi.org/10.5281/zenodo.25827984) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 **Release authors** · Adrian Arellano Davin, Francisco Zorrilla and Lukas Malfertheiner

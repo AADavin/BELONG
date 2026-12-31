@@ -3,13 +3,15 @@
 This log tracks the BELONG software. The trained weights and reference catalogue
 have their own [version history on Zenodo](https://doi.org/10.5281/zenodo.25827984).
 
-## Unreleased
+## [0.3.0] · 2026-12-31
 
 - `belong download` fetches and verifies the five gut model checkpoints and
   mOTUs v4.0 catalogue from Zenodo. Use `--fold` for one checkpoint,
   `--output-dir` for a different destination and `--force` to repair damaged files.
 - `belong demo` and `belong score` default to fold 0 in `./weights/`.
   Explicit paths remain supported. Neither command contacts Zenodo.
+
+[Software archive](https://doi.org/10.5281/zenodo.25830662)
 
 ## [0.2.0] · 2026-12-31
 
@@ -40,5 +42,6 @@ have their own [version history on Zenodo](https://doi.org/10.5281/zenodo.258279
 
 [Software archive](https://doi.org/10.5281/zenodo.23857113)
 
+[0.3.0]: https://github.com/AADavin/BELONG/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AADavin/BELONG/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AADavin/BELONG/tree/v0.1.0
