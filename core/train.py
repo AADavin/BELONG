@@ -995,7 +995,7 @@ def train_masked_lm(
         # between two datasets with the same organism count it would be reused silently
         # and corrupt every baseline_hit_at_10 / lift number, which are paper numbers.
         # (Checkpoint selection is by the MODEL's Hit@10, so selection itself was safe.)
-        _ds_tag = (ds.source.get("name") or "unknown").replace(".pt", "")
+        _ds_tag = ((ds.source or {}).get("name") or "unknown").replace(".pt", "")
         _thr = f"{membership_threshold_for(ds, cfg):g}"
         baseline_cache_path = _cache_dir / f"cooccurrence_{_ds_tag}_thr{_thr}_fold{fold}.pt"
     cooccurrence_baseline = None

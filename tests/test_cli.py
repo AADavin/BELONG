@@ -75,7 +75,26 @@ def test_cli_reports_clean_error_on_corrupt_catalogue(tmp_path, monkeypatch, cap
     trunc_zip = tmp_path / "trunc.npz"
     trunc_zip.write_bytes(b"PK\x03\x04truncated")
 
-    for bad_cat in (npy_cat, trunc_zip):
+    # Valid ZIP container with a corrupted deflate stream (triggers zlib.error).
+    import struct
+    import zipfile
+
+    bad_deflate = tmp_path / "bad_deflate.npz"
+    np.savez_compressed(
+        bad_deflate,
+        motu_ids=np.array([f"motu_{i}" for i in range(100)]),
+        ko_ids=np.array([f"K{i:05d}" for i in range(20)]),
+        features=np.ones((100, 20), dtype=np.uint8),
+    )
+    raw = bytearray(bad_deflate.read_bytes())
+    with zipfile.ZipFile(bad_deflate) as zf:
+        info = zf.getinfo("motu_ids.npy")
+        fn_len, ex_len = struct.unpack_from("<HH", raw, info.header_offset + 26)
+        off = info.header_offset + 30 + fn_len + ex_len
+    raw[off:off + 16] = b"\x06\xff\xff\x00" * 4
+    bad_deflate.write_bytes(bytes(raw))
+
+    for bad_cat in (npy_cat, trunc_zip, bad_deflate):
         with pytest.raises(SystemExit) as err:
             cli.main([
                 "score",

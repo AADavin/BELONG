@@ -8,6 +8,7 @@ import json
 import math
 import pickle
 import zipfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -122,7 +123,7 @@ def main(argv=None):
         print(json.dumps(result, allow_nan=False))
     except (
         OSError, KeyError, ValueError, RuntimeError, AdapterError,
-        pickle.UnpicklingError, zipfile.BadZipFile,
+        pickle.UnpicklingError, zipfile.BadZipFile, zlib.error,
     ) as exc:
         parser.error(str(exc))
 
