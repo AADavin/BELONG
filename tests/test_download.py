@@ -279,3 +279,52 @@ def test_download_hardlink_fallback_never_clobbers_broken_symlink(zenodo, monkey
     with pytest.raises(FileExistsError):
         download.download(tmp_path, fold=0)
     assert broken.is_symlink()
+
+
+def test_download_fallback_concurrent_writer(zenodo, monkeypatch, tmp_path):
+    """Another writer wins the race after the last negative existence check."""
+    import errno
+
+    target = tmp_path / download.CHECKPOINTS[0]
+    exists = Path.exists
+    winner = b"concurrent file"
+
+    def no_link(src, dst):
+        target.write_bytes(winner)
+        # Reproduce the stale result of checking immediately before creation.
+        monkeypatch.setattr(Path, "exists", lambda p: False if p == target else exists(p))
+        raise OSError(errno.ENOTSUP, "hard links not supported")
+
+    monkeypatch.setattr(download.os, "link", no_link)
+    with pytest.raises(FileExistsError):
+        download.download(tmp_path, fold=0)
+    assert target.read_bytes() == winner
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("repaired", [False, True])
+def test_download_fallback_copy_failure(zenodo, monkeypatch, tmp_path, repaired):
+    import errno
+
+    target = tmp_path / download.CHECKPOINTS[0]
+
+    def no_link(src, dst):
+        raise OSError(errno.ENOTSUP, "hard links not supported")
+
+    def fail_copy(source, output, length):
+        output.write(b"partial")
+        if repaired:
+            repair = tmp_path / "repair"
+            repair.write_bytes(zenodo[0][target.name])
+            repair.replace(target)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(download.os, "link", no_link)
+    monkeypatch.setattr(download.shutil, "copyfileobj", fail_copy)
+    with pytest.raises(OSError, match="disk full"):
+        download.download(tmp_path, fold=0)
+    if repaired:
+        assert target.read_bytes() == zenodo[0][target.name]
+    else:
+        assert not target.exists()
+    assert not list(tmp_path.glob("*.part"))

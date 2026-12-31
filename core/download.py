@@ -4,6 +4,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import shutil
 import ssl
 import sys
 import time
@@ -95,6 +96,34 @@ _HARDLINK_UNSUPPORTED = frozenset({
 })
 
 
+def _install_new(temporary: Path, path: Path) -> None:
+    """Install a verified file without overwriting a concurrent download."""
+    try:
+        os.link(temporary, path)
+        return
+    except OSError as exc:
+        if exc.errno not in _HARDLINK_UNSUPPORTED:
+            raise
+
+    # On filesystems without hard links, reserve the name exclusively. A
+    # check followed by replace() could clobber a file created in between.
+    with temporary.open("rb") as source:
+        output = path.open("xb")
+        created = None
+        try:
+            with output:
+                created = os.fstat(output.fileno())
+                shutil.copyfileobj(source, output, length=_CHUNK)
+        except BaseException:
+            # A concurrent --force repair may already have replaced our copy.
+            try:
+                if created is not None and os.path.samestat(created, path.lstat()):
+                    path.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+
+
 def download(directory: str | Path = DEFAULT_DIR, *, fold: int | None = None,
              force: bool = False) -> None:
     """Fetch the catalogue and selected checkpoints, verifying each before installation."""
@@ -133,20 +162,11 @@ def download(directory: str | Path = DEFAULT_DIR, *, fold: int | None = None,
             if force:
                 temporary.replace(path)
             else:
-                # Atomic create without clobbering files created by a concurrent run.
                 try:
-                    os.link(temporary, path)
+                    _install_new(temporary, path)
                 except FileExistsError:
                     if path.is_symlink() or not path.is_file() or not _matches(path):
                         raise
-                except OSError as exc:
-                    if exc.errno not in _HARDLINK_UNSUPPORTED:
-                        raise
-                    if path.is_symlink() or path.exists():
-                        if path.is_symlink() or not path.is_file() or not _matches(path):
-                            raise FileExistsError(f"{path} already exists") from exc
-                    else:
-                        temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
         print(f"Verified {path}", file=sys.stderr)
