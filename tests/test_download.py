@@ -197,3 +197,85 @@ def test_default_paths_and_custom_paths(zenodo, monkeypatch):
     ]
     assert catalogues == [Path("weights/catalogue.npz"), Path("models/catalogue.npz")]
     assert not zenodo[1]
+
+
+def test_download_accepts_str_directory_and_sets_readable_permissions(zenodo, tmp_path):
+    import os
+    import stat
+
+    out_dir = tmp_path / "str_weights"
+    download.download(str(out_dir), fold=0)
+    umask = os.umask(0o077)
+    os.umask(umask)
+    expected_mode = 0o666 & ~umask
+    for name in (download.CHECKPOINTS[0], download.CATALOGUE):
+        mode = stat.S_IMODE((out_dir / name).stat().st_mode)
+        assert mode == expected_mode, f"{name} mode {oct(mode)} != {oct(expected_mode)}"
+
+
+@pytest.mark.parametrize("bad", [True, False, 0.0, 1.0])
+def test_download_rejects_non_int_and_bool_fold(zenodo, bad):
+    with pytest.raises(ValueError, match="fold must be between 0 and 4"):
+        download.download(Path("weights"), fold=bad)
+    assert not zenodo[1]
+
+
+def test_download_retries_on_ssl_error_and_truncated_content_length(zenodo, monkeypatch):
+    import ssl
+
+    serve = download.urlopen
+    delays = []
+    monkeypatch.setattr(download.time, "sleep", delays.append)
+
+    class TruncatedResponse(BytesIO):
+        headers = {"Content-Length": "9999"}
+
+    attempts = {"n": 0}
+
+    def flaky(request, timeout):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise ssl.SSLError("TLS stream reset")
+        if attempts["n"] == 2:
+            return TruncatedResponse(b"short")
+        return serve(request, timeout)
+
+    monkeypatch.setattr(download, "urlopen", flaky)
+    download.download(Path("weights"), fold=2)
+    assert delays == [2, 4]
+    ckpt_name = download.CHECKPOINTS[2]
+    assert (Path("weights") / ckpt_name).read_bytes() == zenodo[0][ckpt_name]
+
+
+@pytest.mark.parametrize("err_code", ["ENOTSUP", "ENOSYS", "EINVAL"])
+def test_download_falls_back_when_hardlinks_unsupported(zenodo, monkeypatch, err_code):
+    import errno
+
+    code = getattr(errno, err_code)
+
+    def no_hardlink(src, dst):
+        raise OSError(code, "hard links not supported")
+
+    monkeypatch.setattr(download.os, "link", no_hardlink)
+    download.download(Path("weights"), fold=0)
+    ckpt = download.CHECKPOINTS[0]
+    cat = download.CATALOGUE
+    assert (Path("weights") / ckpt).read_bytes() == zenodo[0][ckpt]
+    assert (Path("weights") / cat).read_bytes() == zenodo[0][cat]
+
+
+def test_download_hardlink_fallback_never_clobbers_broken_symlink(zenodo, monkeypatch, tmp_path):
+    """If a broken symlink appears concurrently when hardlinks are unsupported,
+    the fallback must refuse to overwrite it."""
+    import errno
+
+    broken = tmp_path / download.CHECKPOINTS[0]
+
+    def race_broken_symlink(src, dst):
+        broken.symlink_to(tmp_path / "nonexistent_target")
+        raise OSError(errno.ENOSYS, "hard links not supported")
+
+    monkeypatch.setattr(download.os, "link", race_broken_symlink)
+    with pytest.raises(FileExistsError):
+        download.download(tmp_path, fold=0)
+    assert broken.is_symlink()

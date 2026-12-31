@@ -44,3 +44,56 @@ def test_candidate_checks():
     community, _ = community_from_profile(p, f, i)
     assert community.K == 12 and community.D == 11063
     assert community.member_features.dtype == torch.float32
+
+
+def test_load_catalogue_rejects_npy_file(tmp_path):
+    f = tmp_path / "array.npy"
+    np.save(f, np.zeros((2, 2), dtype=np.uint8))
+    with pytest.raises(ValueError, match="catalogue mismatch"):
+        load_catalogue(f)
+
+
+def test_cli_reports_clean_error_on_corrupt_catalogue(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from core import cli
+
+    weights = tmp_path / "dummy.pt"
+    weights.write_bytes(b"placeholder")
+    sample = tmp_path / "sample.tsv"
+    sample.write_text("motu_0\t10\n")
+    monkeypatch.setattr(
+        cli,
+        "load_adapter",
+        lambda path, **kw: SimpleNamespace(
+            variant_id="belong-gut-p001", feature_dim=11063, threshold=0.001, eps=0.0001
+        ),
+    )
+
+    npy_cat = tmp_path / "bad.npy"
+    np.save(npy_cat, np.zeros((2, 2), dtype=np.uint8))
+    trunc_zip = tmp_path / "trunc.npz"
+    trunc_zip.write_bytes(b"PK\x03\x04truncated")
+
+    for bad_cat in (npy_cat, trunc_zip):
+        with pytest.raises(SystemExit) as err:
+            cli.main([
+                "score",
+                "--weights", str(weights),
+                "--catalogue", str(bad_cat),
+                "--profile", str(sample),
+                "--candidate", "motu_1",
+            ])
+        assert err.value.code == 2
+        assert "error:" in capsys.readouterr().err
+
+
+def test_cli_version_flag(capsys):
+    from core import cli
+
+    with pytest.raises(SystemExit) as err:
+        cli.main(["--version"])
+    assert err.value.code == 0
+    out = capsys.readouterr().out.strip()
+    version = cli._package_version()
+    assert version and version in out
