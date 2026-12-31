@@ -17,24 +17,37 @@ an experiment.
 
 ## Use it
 
-Load by **name**, not by path — the registry absorbs retrains and re-pointing:
+For a standalone checkpoint, run this example from the directory containing
+the `weights` folder. It uses the same synthetic inputs as `belong demo`.
 
 ```python
-from core.adapter import load_model, list_models, Community
+from core.adapter import load_adapter
+from core.cli import demo_inputs, score
 
-adapter = load_model()               # the registry default (fold 0)
-adapter = load_model(fold=3)         # fold-matched: the fold that held out your study
-list_models()                        # what's registered + which .pt are synced
-
-scores = adapter.score_all(catalogue_features, community,
-                           member_catalogue_indices=member_rows)
+adapter = load_adapter("weights/belong-gut-p001_fold0_best.pt",
+                       feature_variant="20K", device="cpu")
+result = score(adapter, *demo_inputs())
+print(result["score"])  # approximately -1.81508
 ```
 
-`load_adapter("<path>.pt", feature_variant="20K")` still exists for a raw checkpoint path
-(one-off checkpoints, debugging), but anything committed should go through `load_model`.
+For a real sample, use the matching reference catalogue and supply a
+candidate ID in the CANDIDATE environment variable.
 
-The weights are not in git. Put a checkpoint where `configs/models.yaml` says, or point
-that entry at wherever you keep it.
+```python
+import os
+from core.cli import load_catalogue
+from core.profiles import read_profile
+
+features, index = load_catalogue("weights/catalogue.npz")
+result = score(adapter, features, index, read_profile("sample.tsv"),
+               os.environ["CANDIDATE"])
+print(result)
+```
+
+The optional `load_model("belong-gut-p001", fold=0)` registry uses the
+directory layout in `configs/models.yaml`, relative to the source tree or,
+for an installed wheel, the current directory. The explicit path above
+works with the flat checkpoint distribution.
 
 ## Class names
 
@@ -47,7 +60,7 @@ Write one file `core/adapter/<name>.py`: subclass `ModelAdapter`, implement the 
 `score_*` methods + `from_checkpoint`, write a `detector(checkpoint) -> bool`, and call
 `register_adapter(detector, YourAdapter)`. No edits to existing files.
 
-Features must be **binary {0,1}** — a trained model fed continuous values NaNs.
+Features must be **binary {0,1}** — continuous feature values are unsupported.
 
 `tests/` covers the contract for the adapter shipped here. A new adapter family should
 be held to the same tests before anything downstream relies on it.

@@ -1,4 +1,8 @@
-# Dataset format
+# Legacy training dataset format
+
+The counts and identifiers below describe an earlier training dataset.
+For inference with belong-gut-p001, use the v4.0 catalogue and 11,063
+features described in the project README. No training dataset is needed.
 
 > ⚠️ This document specifies the **on-disk format** of a prepared dataset,
 > `data/processed/<name>.pt`.

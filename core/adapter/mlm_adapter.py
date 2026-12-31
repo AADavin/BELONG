@@ -214,7 +214,9 @@ class MaskedLMAdapter(ModelAdapter):
         which is asserted at score time.
         """
         cfg = config or load_config()
-        ckpt = torch.load(Path(path), map_location=device, weights_only=False)
+        # Legacy training metadata may contain PyTorch's version string subclass.
+        with torch.serialization.safe_globals([torch.torch_version.TorchVersion]):
+            ckpt = torch.load(Path(path), map_location=device, weights_only=True)
         if not isinstance(ckpt, dict) or "variant_id" not in ckpt:
             raise CheckpointDetectionError(
                 f"{path}: not a valid checkpoint (missing 'variant_id')"

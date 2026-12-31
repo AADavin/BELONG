@@ -247,9 +247,15 @@ class Config:
 # Default config path resolver + loader
 # ────────────────────────────────────────────────────────────────────────
 
+def config_dir() -> Path:
+    """Wheels ship the YAML under core. A checkout keeps it at the project root."""
+    package = Path(__file__).resolve().parent
+    bundled = package / "configs"
+    return bundled if bundled.is_dir() else package.parent / "configs"
+
+
 def _default_config_path() -> Path:
-    # core/config.py → repo_root/configs/model.yaml  (core/ is one level under root)
-    return Path(__file__).resolve().parent.parent / "configs" / "model.yaml"
+    return config_dir() / "model.yaml"
 
 
 @lru_cache(maxsize=4)

@@ -30,5 +30,5 @@ models:
       trained as a masked language model on 11,063 KEGG orthologue families —
       the feature set the code calls the "20K" variant. Five study-grouped
       folds on a gut cohort of 66,428 communities and 16,238 organisms.
-      Score an organism with the fold that held out its study, or you are
-      scoring training data.
+      Use the checkpoint that held out the study for internal validation.
+      For a new study, record the fold used.

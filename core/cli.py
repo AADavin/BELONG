@@ -1,0 +1,94 @@
+"""Local inference with the BELONG gut model."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import pickle
+
+import numpy as np
+import torch
+
+from core.adapter import AdapterError, load_adapter
+from core.profiles import community_from_profile, read_profile
+
+# Identity of the canonical table, including both ordered axes. Independent of
+# ZIP compression, file name and timestamps.
+CATALOGUE_ID = "e1a56229798ec4255532cb00af953ea4cac48b2cf56de3cc56cc406f0ddcdd08"
+
+
+def catalogue_id(ids, ko_ids, features):
+    digest = hashlib.sha256()
+    for names in (ids, ko_ids):
+        digest.update(("\n".join(names) + "\n").encode("ascii"))
+    digest.update(np.ascontiguousarray(features))
+    return digest.hexdigest()
+
+
+def load_catalogue(path):
+    """Load only the exact binary reference matrix used with belong-gut-p001."""
+    with np.load(path, allow_pickle=False) as archive:
+        ids, kos, features = (archive[k] for k in ("motu_ids", "ko_ids", "features"))
+    if (ids.shape != (16238,) or kos.shape != (11063,)
+            or features.shape != (len(ids), len(kos)) or features.dtype != np.uint8
+            or ids.dtype.kind != "U" or kos.dtype.kind != "U"
+            or catalogue_id(ids, kos, features) != CATALOGUE_ID):
+        raise ValueError("catalogue mismatch: check release, row order and KO order")
+    return torch.from_numpy(features), {str(k): i for i, k in enumerate(ids)}
+
+
+def demo_inputs():
+    """Deterministic synthetic feature vectors. No sampled communities or real ids."""
+    binary = np.random.default_rng(42).random((13, 11063)) < 0.08
+    ids = [f"demo_{i}" for i in range(13)]
+    features = torch.from_numpy(binary.astype(np.uint8))
+    index = {key: i for i, key in enumerate(ids)}
+    profile = {key: i + 1 for i, key in enumerate(ids[:-1])}
+    return features, index, profile, ids[-1]
+
+
+def score(adapter, features, index, profile, candidate):
+    if candidate not in index:
+        raise ValueError("candidate has no row in this catalogue")
+    community, report = community_from_profile(profile, features, index)
+    if candidate in report["members"]:
+        raise ValueError("candidate already present at the membership threshold")
+    value = adapter.score_candidate(features[index[candidate]], community, logits=True)
+    if not math.isfinite(value):
+        raise ValueError("model returned a non-finite score")
+    return {"score": value, "members": community.K,
+            "dropped_abundance": report["dropped_abundance"],
+            "unassigned_fraction": report["unassigned_fraction"]}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("demo", "score"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("--weights", type=Path, required=True)
+        if name == "score":
+            cmd.add_argument("--catalogue", type=Path, required=True)
+            cmd.add_argument("--profile", type=Path, required=True)
+            cmd.add_argument("--candidate", required=True)
+    args = parser.parse_args(argv)
+    try:
+        adapter = load_adapter(args.weights, device="cpu", feature_variant="20K")
+        if (adapter.variant_id != "belong-gut-p001" or adapter.feature_dim != 11063
+                or adapter.threshold != 0.001 or adapter.eps != 0.0001):
+            raise ValueError("expected a belong-gut-p001 checkpoint and matching settings")
+        if args.command == "demo":
+            inputs = demo_inputs()
+        else:
+            inputs = (*load_catalogue(args.catalogue), read_profile(args.profile), args.candidate)
+        result = score(adapter, *inputs)
+        result["synthetic"] = args.command == "demo"
+        print(json.dumps(result, allow_nan=False))
+    except (OSError, KeyError, ValueError, RuntimeError, AdapterError, pickle.UnpicklingError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

@@ -12,6 +12,7 @@ feature table's row index.
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -33,25 +34,34 @@ MIN_MEMBERS = 10
 def read_profile(path: str | Path) -> dict[str, float]:
     """Read a two-column profile: organism id, value.
 
-    Comment lines (``#``) are skipped, and so is a header whose second field is
-    not a number. Values may be read counts or relative abundances; what matters
-    is that they are all on the same scale, because the next step divides by
-    their sum.
+    Supply a single sample with one row per id and an optional column header.
+    Values may be read counts or relative abundances on one common scale.
     """
     out: dict[str, float] = {}
-    with open(path) as fh:
-        for line in fh:
-            line = line.rstrip("\n")
+    header = False
+    with open(path, encoding="utf-8-sig") as fh:
+        for number, line in enumerate(fh, 1):
+            line = line.rstrip("\r\n")
             if not line or line.startswith("#"):
                 continue
             parts = line.split("\t") if "\t" in line else line.split()
-            if len(parts) < 2:
-                continue
+            if len(parts) != 2 or not parts[0].strip():
+                raise ValueError(f"line {number}: expected two columns for a single sample")
+            organism = parts[0].strip()
             try:
                 value = float(parts[-1])
             except ValueError:
-                continue            # a header row, or a label where a number should be
-            out[parts[0]] = value
+                if not out and not header and organism.lower() in {
+                    "consensus_taxonomy", "motu_id", "id", "motu", "organism"
+                }:
+                    header = True
+                    continue
+                raise ValueError(f"line {number}: invalid abundance") from None
+            if organism in out:
+                raise ValueError(f"line {number}: duplicate organism id")
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"line {number}: expected a finite non-negative abundance")
+            out[organism] = value
     if not out:
         raise ValueError(f"no usable rows in {path}")
     return out
@@ -64,7 +74,11 @@ def relative_abundances(profile: dict[str, float]) -> dict[str, float]:
     organisms alone inflates every abundance by whatever proportion of the sample
     was unassigned, and that proportion is not small.
     """
+    if any(not math.isfinite(v) or v < 0 for v in profile.values()):
+        raise ValueError("expected finite non-negative abundances")
     total = float(sum(profile.values()))
+    if not math.isfinite(total):
+        raise ValueError("profile total must be finite")
     if total <= 0:
         raise ValueError("profile sums to zero: no reads")
     return {k: v / total for k, v in profile.items()}
@@ -98,7 +112,7 @@ def community_from_profile(
     """Build a ``Community`` from a profile and the organism feature table.
 
     ``features`` is the [n_organisms, n_gene_families] table and ``motu_index``
-    maps an mOTU id to its row. Both come with the model's weights.
+    maps an mOTU id to its row. Both are loaded from the separate catalogue.
 
     Returns the community and a report. **Read the report**: a member whose
     organism has no feature row cannot be represented, so it is dropped, and
@@ -136,7 +150,7 @@ def community_from_profile(
     community = Community(
         member_features=member_features,
         member_abundances=member_abundances,
-        unassigned_fraction=float(1.0 - member_abundances.sum()),
+        unassigned_fraction=max(0.0, 1.0 - math.fsum(kept_ab)),
     )
     report = {
         "members": kept_ids,

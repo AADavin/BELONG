@@ -92,7 +92,8 @@ def describe_checkpoint(path) -> dict:
     """
     import torch
 
-    ck = torch.load(str(path), weights_only=False, map_location="cpu")
+    with torch.serialization.safe_globals([torch.torch_version.TorchVersion]):
+        ck = torch.load(str(path), weights_only=True, map_location="cpu")
     if not isinstance(ck, dict):
         raise AdapterError(f"{path}: not a checkpoint dict, got {type(ck).__name__}")
     model = ck.get("model_config") or {}

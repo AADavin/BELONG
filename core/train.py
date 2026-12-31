@@ -72,7 +72,7 @@ def _provenance() -> dict:
         # True if the working tree had uncommitted changes: the commit alone
         # then does not fully describe what ran.
         "git_dirty": bool(_git("status", "--porcelain")),
-        "torch": torch.__version__,
+        "torch": str(torch.__version__),
         "python": platform.python_version(),
         "host": platform.node(),
     }

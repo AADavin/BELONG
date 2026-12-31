@@ -1,8 +1,31 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "belong"
-version = "0.1.0"
-description = "A permutation-invariant model that scores whether an organism belongs in a microbial community, from gene content alone"
+version = "0.2.0"
+description = "Score microbial community membership using gene content and a community profile"
 requires-python = ">=3.10"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["torch>=2.6", "numpy>=1.24", "PyYAML>=6"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+belong = "core.cli:main"
+
+[tool.setuptools]
+packages = ["core", "core.adapter", "core.features", "core.configs"]
+package-dir = {"core.configs" = "configs"}
+
+[tool.setuptools.package-data]
+"core.configs" = ["*.yaml"]
+"core" = ["DATASET_SPEC.md"]
+"core.adapter" = ["README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

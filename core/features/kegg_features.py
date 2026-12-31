@@ -19,10 +19,8 @@ KO grouping for the coarser / interpretable bases:
       data/raw/kegg_pathway_map.json   {"ko_to_path": {K00001: [map00010, …]}}
       data/raw/kegg_hierarchy.json     {map01100: {Super: Metabolism, Class: …}}
 
-⚠️ VERIFY FIRST (id reconciliation): the dataset's gut mOTU ids are 'mOTUv4.1_xxxxxx' (DATASET_SPEC),
-the rep table is mOTUsv4.0 ('mOTUv4.0_xxxxxx') and the .kegg keys are genome ids
-('ACIN21-1_..._MAG_...'). Confirm the v4.0↔v4.1 mapping and the GENOME↔.kegg-key match before trusting
-the matrix. This is the first task in DATA_PREP.md.
+These helpers describe feature construction for research. For inference with
+belong-gut-p001, use the validated mOTUs v4.0 catalogue and its exact KO order.
 """
 from __future__ import annotations
 from pathlib import Path

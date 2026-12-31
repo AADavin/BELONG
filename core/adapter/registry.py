@@ -6,7 +6,7 @@ points at are gitignored and synced from the cluster.
 
     from core.adapter import load_model, list_models
     adapter = load_model()                 # the registry's `default`
-    adapter = load_model("eca-kegg10k")    # a specific entry
+    adapter = load_model("belong-gut-p001")    # a specific entry
 
 Switching the weights an experiment uses is a one-line change (the name), or —
 to move everyone at once — re-point ``default`` in ``configs/models.yaml``.
@@ -19,11 +19,16 @@ import yaml
 
 from core.adapter.base import AdapterError
 from core.adapter.loader import load_adapter
-from core.paths import Paths
+from core.config import config_dir
 
 
 def _registry_path() -> Path:
-    return Paths().root / "configs" / "models.yaml"
+    return config_dir() / "models.yaml"
+
+
+def _registry_root() -> Path:
+    base = config_dir().parent
+    return base if (base / "pyproject.toml").exists() else Path.cwd()
 
 
 def _load_registry() -> dict:
@@ -54,7 +59,7 @@ def list_models() -> list[dict]:
     path, whether it is the default / multi-fold, and whether the ``.pt`` is on disk.
     """
     reg = _load_registry()
-    root = Paths().root
+    root = _registry_root()
     default = reg.get("default")
     out = []
     for name, spec in (reg.get("models") or {}).items():
@@ -91,7 +96,7 @@ def load_model(name: str | None = None, *, fold: int | None = None, **overrides)
         raise AdapterError(
             f"model {name!r} is a single checkpoint (no {{fold}} in its path); drop fold="
         )
-    ckpt = Paths().root / rel
+    ckpt = _registry_root() / rel
     if not ckpt.exists():
         raise AdapterError(
             f"model {name!r}: checkpoint not found at {ckpt}\n"
