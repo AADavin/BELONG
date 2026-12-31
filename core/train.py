@@ -23,6 +23,7 @@ import json
 import math
 import os
 from dataclasses import dataclass, asdict, replace
+from pathlib import Path
 from typing import Optional
 
 import torch
@@ -933,6 +934,7 @@ def train_masked_lm(
     val_batches: int = 0,
     config: Optional[Config] = None,
     checkpoint_dir: Optional["object"] = None,    # accept Path or str
+    baseline_cache_dir: "Path | str | None" = None,
 ) -> dict:
     """Full masked-LM training loop for one (variant_id, fold, feature_variant).
 
@@ -943,7 +945,6 @@ def train_masked_lm(
     Returns a dict with ``best_val_loss``, ``best_val_hit_at_10``,
     ``best_epoch``, ``epochs_run``, and ``checkpoint_path``.
     """
-    from pathlib import Path
     from torch.optim.lr_scheduler import ReduceLROnPlateau
 
     cfg = config or load_config()
@@ -974,20 +975,31 @@ def train_masked_lm(
              k_neg, mining_pool_size, mining_chunk_size, temperature,
              random_floor_loss(k_neg))
 
-    # CooccurrenceCommunityAverage baseline — fit once on the train fold, cache to disk
-    # (cached per fold).
-    baseline_cache_dir = Paths().data_proc / "baselines"
-    baseline_cache_dir.mkdir(parents=True, exist_ok=True)
-    # ⛔ The cache key must include the DATASET, not only the fold. Three datasets
-    # share a fold numbering, so a fold-only name meant one file served all of them:
-    # between two datasets with the same organism count it would be reused silently
-    # and corrupt every baseline_hit_at_10 / lift number, which are paper numbers.
-    # (Checkpoint selection is by the MODEL's Hit@10, so selection itself was safe.)
-    _ds_tag = (ds.source.get("name") or "unknown").replace(".pt", "")
-    _thr = f"{membership_threshold_for(ds, cfg):g}"
-    baseline_cache_path = baseline_cache_dir / f"cooccurrence_{_ds_tag}_thr{_thr}_fold{fold}.pt"
+    # CooccurrenceCommunityAverage baseline: fit once on the train fold, cache to disk
+    # (cached per dataset + fold). In-memory synthetic datasets skip the global disk
+    # cache unless an explicit baseline_cache_dir is supplied, so tests do not write
+    # into the checkout or reuse stale baselines across mock datasets.
+    _cache_dir: Optional[Path] = None
+    if baseline_cache_dir is not None:
+        _cache_dir = Path(baseline_cache_dir)
+    else:
+        _src_path = (ds.source or {}).get("path")
+        if _src_path and Path(_src_path).is_file():
+            _cache_dir = Paths().data_proc / "baselines"
+
+    baseline_cache_path = None
+    if _cache_dir is not None:
+        _cache_dir.mkdir(parents=True, exist_ok=True)
+        # ⛔ The cache key must include the DATASET, not only the fold. Three datasets
+        # share a fold numbering, so a fold-only name meant one file served all of them:
+        # between two datasets with the same organism count it would be reused silently
+        # and corrupt every baseline_hit_at_10 / lift number, which are paper numbers.
+        # (Checkpoint selection is by the MODEL's Hit@10, so selection itself was safe.)
+        _ds_tag = (ds.source.get("name") or "unknown").replace(".pt", "")
+        _thr = f"{membership_threshold_for(ds, cfg):g}"
+        baseline_cache_path = _cache_dir / f"cooccurrence_{_ds_tag}_thr{_thr}_fold{fold}.pt"
     cooccurrence_baseline = None
-    if baseline_cache_path.exists():
+    if baseline_cache_path is not None and baseline_cache_path.exists():
         LOG.info("loading co-occurrence baseline from cache: %s", baseline_cache_path)
         t0 = time.perf_counter()
         try:
@@ -1003,21 +1015,25 @@ def train_masked_lm(
         t0 = time.perf_counter()
         train_communities = [ds.samples["communities"][i] for i in train_idxs]
         cooccurrence_baseline = CooccurrenceCommunityAverage().fit(train_communities, ds.n_gut_motus)
-        LOG.info("baseline fitted in %.1fs; saving to %s",
-                 time.perf_counter() - t0, baseline_cache_path)
-        # ATOMIC. 16 of the 18 campaign runs share one dataset, so submitting them
-        # together means 16 jobs miss this cache, fit it, and write the same 2.8 GB
-        # path at once. torch.save is not atomic: a job reading a half-written file
-        # gets a corrupt pickle and dies hours in, for a reason nothing in its log
-        # explains. Write to a private name, then rename — rename IS atomic within a
-        # filesystem, so a reader sees either the old file or a complete new one.
-        tmp = baseline_cache_path.with_name(
-            f".{baseline_cache_path.name}.{os.getpid()}.tmp")
-        try:
-            torch.save(cooccurrence_baseline, tmp)
-            os.replace(tmp, baseline_cache_path)
-        finally:
-            tmp.unlink(missing_ok=True)
+        if baseline_cache_path is not None:
+            LOG.info("baseline fitted in %.1fs; saving to %s",
+                     time.perf_counter() - t0, baseline_cache_path)
+            # ATOMIC. 16 of the 18 campaign runs share one dataset, so submitting them
+            # together means 16 jobs miss this cache, fit it, and write the same 2.8 GB
+            # path at once. torch.save is not atomic: a job reading a half-written file
+            # gets a corrupt pickle and dies hours in, for a reason nothing in its log
+            # explains. Write to a private name, then rename: rename IS atomic within a
+            # filesystem, so a reader sees either the old file or a complete new one.
+            tmp = baseline_cache_path.with_name(
+                f".{baseline_cache_path.name}.{os.getpid()}.tmp")
+            try:
+                torch.save(cooccurrence_baseline, tmp)
+                os.replace(tmp, baseline_cache_path)
+            finally:
+                tmp.unlink(missing_ok=True)
+        else:
+            LOG.info("baseline fitted in %.1fs (in-memory dataset, skipping disk cache)",
+                     time.perf_counter() - t0)
 
     # The gene vocabulary is only needed by gene_encoder='pathway', which has to know
     # which columns share a pathway. Passing it always keeps one call site.
@@ -1133,6 +1149,7 @@ def train_masked_lm(
     last_ckpt_path = (checkpoint_dir / f"{variant_id}_fold{fold}_last.pt"
                       if checkpoint_dir is not None else None)
 
+    epoch = _start_epoch - 1
     for epoch in range(_start_epoch, cfg.training.max_epochs):
         t_train = time.perf_counter()
         train_metrics = train_one_epoch_mlm(

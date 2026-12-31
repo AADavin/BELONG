@@ -1132,3 +1132,54 @@ def test_continuation_restores_rng_states_on_cpu():
     assert calls, "no continuation RNG restore found in core/train.py"
     for call in calls:
         assert ".cpu()" in call, f"RNG state restored without .cpu(): {call}"
+
+
+def test_train_masked_lm_type_hints_resolve():
+    import typing
+
+    hints = typing.get_type_hints(train_masked_lm)
+    assert "resume_from" in hints and "continue_from" in hints
+
+
+def test_continuing_already_at_max_epochs_does_not_crash(tmp_path):
+    """If _last.pt is already at max_epochs, continuing must return cleanly instead of
+    crashing with UnboundLocalError on epoch."""
+    d = tmp_path / "run"
+    train_masked_lm(
+        "toy", _toy_ds(), fold=1, k_neg=3, mining_pool_size=4,
+        mining_chunk_size=2, feature_variant="10K", short_log=True,
+        val_batches=1, config=_continuation_config(2), checkpoint_dir=d,
+    )
+    out = train_masked_lm(
+        "toy", _toy_ds(), fold=1, k_neg=3, mining_pool_size=4,
+        mining_chunk_size=2, feature_variant="10K", short_log=True,
+        val_batches=1, config=_continuation_config(2), checkpoint_dir=d,
+        continue_from=d / "toy_fold1_last.pt",
+    )
+    assert out["epochs_run"] == 2
+    assert out["segments"] == 2
+
+
+def test_in_memory_training_does_not_pollute_repo_baseline_cache(tmp_path):
+    """Synthetic in-memory datasets must not write cache files into data/processed/baselines,
+    while passing baseline_cache_dir explicitly writes the cache there."""
+    from core.paths import Paths
+
+    repo_cache = Paths().data_proc / "baselines"
+    before = set(repo_cache.iterdir()) if repo_cache.exists() else set()
+    train_masked_lm(
+        "toy", _toy_ds(), fold=1, k_neg=3, mining_pool_size=4,
+        mining_chunk_size=2, feature_variant="10K", short_log=True,
+        val_batches=1, config=_continuation_config(1),
+    )
+    after = set(repo_cache.iterdir()) if repo_cache.exists() else set()
+    assert after == before
+
+    explicit = tmp_path / "bl_cache"
+    train_masked_lm(
+        "toy", _toy_ds(), fold=1, k_neg=3, mining_pool_size=4,
+        mining_chunk_size=2, feature_variant="10K", short_log=True,
+        val_batches=1, config=_continuation_config(1),
+        baseline_cache_dir=explicit,
+    )
+    assert list(explicit.glob("cooccurrence_*.pt"))

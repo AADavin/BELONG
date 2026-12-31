@@ -119,7 +119,9 @@ def describe_checkpoint(path) -> dict:
         # ablation from a baseline, which is the entire reason the table exists.
         "use_self_attention": model.get("use_self_attention", True),
         "readout": model.get("readout", "cross_attention"),
+        "community_repr": model.get("community_repr", "set"),
         "gene_encoder": model.get("gene_encoder", "dense"),
+        "pathway_dim": model.get("pathway_dim", 8),
         "use_abundance": model.get("use_abundance", True),
         "use_complementarity": model.get("use_complementarity", False),
         # what it was trained on
@@ -142,10 +144,27 @@ def describe_checkpoint(path) -> dict:
         "k_neg": ck.get("k_neg"),
         "mining_pool_size": ck.get("mining_pool_size"),
         "temperature": ck.get("temperature"),
-        # outcome
-        "val_hit_at_10": val.get("mean_hit_at_10"),
-        "val_mrr": val.get("mean_mrr"),
-        "val_loss": val.get("mean_loss"),
+        # outcome: keep val_* backwards-compatible with training checkpoints that store
+        # mean_*, fall back to mean_random_* for published checkpoints that only retain
+        # the random-pool metrics, and also expose val_random_* explicitly.
+        "val_hit_at_10": (
+            val["mean_hit_at_10"]
+            if val.get("mean_hit_at_10") is not None
+            else val.get("mean_random_hit_at_10")
+        ),
+        "val_mrr": (
+            val["mean_mrr"]
+            if val.get("mean_mrr") is not None
+            else val.get("mean_random_mrr")
+        ),
+        "val_loss": (
+            val["mean_loss"]
+            if val.get("mean_loss") is not None
+            else val.get("mean_random_loss")
+        ),
+        "val_random_hit_at_10": val.get("mean_random_hit_at_10"),
+        "val_random_mrr": val.get("mean_random_mrr"),
+        "val_random_loss": val.get("mean_random_loss"),
         # build
         "git_commit": prov.get("git_commit"),
         "git_dirty": prov.get("git_dirty"),
