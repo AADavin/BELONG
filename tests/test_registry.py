@@ -179,3 +179,52 @@ def test_describe_checkpoint_rejects_a_non_checkpoint():
     torch.save(torch.randn(4), p)
     with pytest.raises(AdapterError):
         describe_checkpoint(p)
+
+
+def test_describe_checkpoint_records_community_repr_and_val_metrics(tmp_path):
+    """Published checkpoints store only mean_random_* metrics while training checkpoints
+    carry both mean_* and mean_random_*. Expose val_random_* explicitly without shifting
+    val_* on training checkpoints."""
+    import torch
+
+    from core.adapter import describe_checkpoint
+
+    release = tmp_path / "release.pt"
+    torch.save({
+        "variant_id": "belong-gut-p001",
+        "fold": 0,
+        "model_config": {
+            "embed_dim": 16, "n_layers": 1, "attention_heads": 2,
+            "community_repr": "mean_bag", "pathway_dim": 12,
+        },
+        "val_metrics": {
+            "mean_random_hit_at_10": 0.9737,
+            "mean_random_mrr": 0.7964,
+        },
+    }, release)
+    info = describe_checkpoint(release)
+    assert info["community_repr"] == "mean_bag"
+    assert info["pathway_dim"] == 12
+    assert info["val_hit_at_10"] == pytest.approx(0.9737)
+    assert info["val_mrr"] == pytest.approx(0.7964)
+    assert info["val_random_hit_at_10"] == pytest.approx(0.9737)
+    assert info["val_random_mrr"] == pytest.approx(0.7964)
+
+    both = tmp_path / "both.pt"
+    torch.save({
+        "variant_id": "train_run",
+        "fold": 0,
+        "val_metrics": {
+            "mean_hit_at_10": 0.867,
+            "mean_mrr": 0.625,
+            "mean_loss": 1.387,
+            "mean_random_hit_at_10": 0.969,
+            "mean_random_mrr": 0.780,
+            "mean_random_loss": 1.120,
+        },
+    }, both)
+    both_info = describe_checkpoint(both)
+    assert both_info["val_hit_at_10"] == pytest.approx(0.867)
+    assert both_info["val_random_hit_at_10"] == pytest.approx(0.969)
+    assert both_info["val_loss"] == pytest.approx(1.387)
+    assert both_info["val_random_loss"] == pytest.approx(1.120)

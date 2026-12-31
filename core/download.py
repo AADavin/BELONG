@@ -1,11 +1,13 @@
 """Fetch the BELONG gut model 1.0.0 from its versioned Zenodo record."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
+import ssl
 import sys
 import time
-from http.client import HTTPException
+from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError, URLError
@@ -38,6 +40,15 @@ def _matches(path: Path) -> bool:
     return digest.hexdigest() == SHA256[path.name]
 
 
+def _apply_umask_permissions(path: Path) -> None:
+    """Apply standard readable file permissions masked by the process umask."""
+    # Probe with 0o077 rather than 0o022 so a stricter process umask is never
+    # temporarily weakened for concurrent threads.
+    umask = os.umask(0o077)
+    os.umask(umask)
+    os.chmod(path, 0o666 & ~umask)
+
+
 def _fetch(path: Path, temporary: Path) -> None:
     request = Request(f"{BASE_URL}/{path.name}?download=1", headers={"User-Agent": "BELONG/0.3"})
     for attempt in range(_ATTEMPTS):
@@ -45,13 +56,19 @@ def _fetch(path: Path, temporary: Path) -> None:
         try:
             with urlopen(request, timeout=60) as response, temporary.open("wb") as output:
                 digest = hashlib.sha256()
+                bytes_read = 0
                 while chunk := response.read(_CHUNK):
                     output.write(chunk)
                     digest.update(chunk)
+                    bytes_read += len(chunk)
+                headers = getattr(response, "headers", None)
+                expected_len = headers.get("Content-Length", "") if headers else ""
+                if str(expected_len).strip().isdecimal() and bytes_read < int(expected_len):
+                    raise IncompleteRead(b"", int(expected_len) - bytes_read)
             if digest.hexdigest() != SHA256[path.name]:
                 raise RuntimeError(f"SHA-256 mismatch for {path.name}. Download discarded.")
             return
-        except (URLError, TimeoutError, ConnectionError, HTTPException) as exc:
+        except (URLError, TimeoutError, ConnectionError, HTTPException, ssl.SSLError) as exc:
             retry = True
             if isinstance(exc, HTTPError):
                 exc.close()
@@ -68,11 +85,26 @@ def _fetch(path: Path, temporary: Path) -> None:
             time.sleep(delay)
 
 
-def download(directory: Path = DEFAULT_DIR, *, fold: int | None = None,
+_HARDLINK_UNSUPPORTED = frozenset({
+    errno.EPERM,
+    errno.ENOTSUP,
+    errno.EOPNOTSUPP,
+    errno.EXDEV,
+    errno.ENOSYS,
+    errno.EINVAL,
+})
+
+
+def download(directory: str | Path = DEFAULT_DIR, *, fold: int | None = None,
              force: bool = False) -> None:
     """Fetch the catalogue and selected checkpoints, verifying each before installation."""
-    if fold is not None and fold not in range(len(CHECKPOINTS)):
+    if fold is not None and (
+        isinstance(fold, bool)
+        or not isinstance(fold, int)
+        or fold not in range(len(CHECKPOINTS))
+    ):
         raise ValueError("fold must be between 0 and 4")
+    directory = Path(directory)
     names = CHECKPOINTS if fold is None else (CHECKPOINTS[fold],)
     directory.mkdir(parents=True, exist_ok=True)
     for name in (*names, CATALOGUE):
@@ -97,6 +129,7 @@ def download(directory: Path = DEFAULT_DIR, *, fold: int | None = None,
             temporary = Path(handle.name)
         try:
             _fetch(path, temporary)
+            _apply_umask_permissions(temporary)
             if force:
                 temporary.replace(path)
             else:
@@ -106,6 +139,14 @@ def download(directory: Path = DEFAULT_DIR, *, fold: int | None = None,
                 except FileExistsError:
                     if path.is_symlink() or not path.is_file() or not _matches(path):
                         raise
+                except OSError as exc:
+                    if exc.errno not in _HARDLINK_UNSUPPORTED:
+                        raise
+                    if path.is_symlink() or path.exists():
+                        if path.is_symlink() or not path.is_file() or not _matches(path):
+                            raise FileExistsError(f"{path} already exists") from exc
+                    else:
+                        temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
         print(f"Verified {path}", file=sys.stderr)

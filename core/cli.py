@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import math
-from pathlib import Path
 import pickle
+import zipfile
+import zlib
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -28,9 +31,19 @@ def catalogue_id(ids, ko_ids, features):
     return digest.hexdigest()
 
 
+def _package_version() -> str:
+    try:
+        return importlib.metadata.version("belong")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
+
+
 def load_catalogue(path):
     """Load only the exact binary reference matrix used with belong-gut-p001."""
-    with np.load(path, allow_pickle=False) as archive:
+    archive = np.load(path, allow_pickle=False)
+    if not isinstance(archive, np.lib.npyio.NpzFile):
+        raise ValueError("catalogue mismatch: expected a NumPy .npz archive")
+    with archive:
         ids, kos, features = (archive[k] for k in ("motu_ids", "ko_ids", "features"))
     if (ids.shape != (16238,) or kos.shape != (11063,)
             or features.shape != (len(ids), len(kos)) or features.dtype != np.uint8
@@ -66,6 +79,7 @@ def score(adapter, features, index, profile, candidate):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_package_version()}")
     commands = parser.add_subparsers(dest="command", required=True)
     fetch = commands.add_parser(
         "download", help="Download and verify the gut model and catalogue from Zenodo",
@@ -107,7 +121,10 @@ def main(argv=None):
         result = score(adapter, *inputs)
         result["synthetic"] = args.command == "demo"
         print(json.dumps(result, allow_nan=False))
-    except (OSError, KeyError, ValueError, RuntimeError, AdapterError, pickle.UnpicklingError) as exc:
+    except (
+        OSError, EOFError, KeyError, ValueError, RuntimeError, AdapterError,
+        pickle.UnpicklingError, zipfile.BadZipFile, zlib.error,
+    ) as exc:
         parser.error(str(exc))
 
 
