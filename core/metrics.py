@@ -9,9 +9,36 @@ The eval driver loops them across communities and aggregates.
 """
 from __future__ import annotations
 
+import math
 from typing import Iterable
 
 import torch
+
+
+def _prepare_1d(scores: torch.Tensor, labels: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    scores = scores.detach().to(torch.float64)
+    labels = labels.detach().to(torch.float64)
+    if scores.dim() != 1 or labels.dim() != 1:
+        raise ValueError(
+            f"scores and labels must be 1-D tensors, got shapes "
+            f"{tuple(scores.shape)} and {tuple(labels.shape)}"
+        )
+    if scores.numel() != labels.numel():
+        raise ValueError(f"scores ({scores.numel()}) and labels ({labels.numel()}) length mismatch")
+    return scores, labels
+
+
+def _tie_group_stats(
+    sorted_scores: torch.Tensor,
+    sorted_values: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Vectorised tie-group counts, exclusive end indices, and per-group sums."""
+    _, counts = torch.unique_consecutive(sorted_scores, return_counts=True)
+    ends = counts.cumsum(0)
+    cum_vals = sorted_values.cumsum(0)
+    end_vals = cum_vals[ends - 1]
+    prev_vals = torch.cat([end_vals.new_zeros(1), end_vals[:-1]])
+    return counts, ends, end_vals - prev_vals
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -25,19 +52,28 @@ def ndcg_at_k(scores: torch.Tensor, labels: torch.Tensor, k: int) -> float:
         DCG@k  = Σ_{i=1..k} (2^rel_i - 1) / log2(i+1)
         IDCG@k = DCG@k for the perfectly-ranked labels
 
-    Returns 0.0 when there are no positives in the top-k AND no positives
-    overall (degenerate query). Returns DCG/IDCG normally otherwise.
+    Tied scores receive the expected relevance of their tie group (exact
+    average over all permutations within each tie group), so input ordering
+    cannot bias constant or tied predictors. Returns NaN on non-finite
+    inputs, and 0.0 when there are no positives or k == 0.
     """
-    scores = scores.detach().to(torch.float64)
-    labels = labels.detach().to(torch.float64)
-    if scores.numel() != labels.numel():
-        raise ValueError(f"scores ({scores.numel()}) and labels ({labels.numel()}) length mismatch")
+    if k < 0:
+        raise ValueError(f"k must be >= 0, got {k}")
+    scores, labels = _prepare_1d(scores, labels)
     if scores.numel() == 0:
+        return 0.0
+    if not (torch.isfinite(scores).all() and torch.isfinite(labels).all()):
+        return float("nan")
+    if k == 0:
         return 0.0
 
     k = min(k, scores.numel())
     order = torch.argsort(scores, descending=True)
-    top_k_labels = labels[order[:k]]
+    sorted_scores = scores[order]
+    sorted_labels = labels[order]
+    counts, _, group_sums = _tie_group_stats(sorted_scores, sorted_labels)
+    avg_labels = torch.repeat_interleave(group_sums / counts.to(torch.float64), counts)
+    top_k_labels = avg_labels[:k]
 
     # Gains assume relevance ∈ {0, 1} so 2^rel - 1 == rel.
     discount = 1.0 / torch.log2(torch.arange(2, k + 2, dtype=torch.float64))
@@ -55,16 +91,50 @@ def ndcg_at_k(scores: torch.Tensor, labels: torch.Tensor, k: int) -> float:
 # ════════════════════════════════════════════════════════════════════════
 
 def hit_at_k(scores: torch.Tensor, labels: torch.Tensor, k: int) -> float:
-    """1.0 if any of the top-k scoring items is a positive, 0.0 otherwise.
+    """Expected probability that at least one top-k item is positive.
 
-    For per-query Hit@K. To get the population rate, average across queries.
+    Without ties this is 1.0 or 0.0. When a tie group straddles the top-k
+    cutoff, returns the exact hypergeometric probability under uniform
+    random tie-breaking. Returns NaN on non-finite inputs.
     """
+    if k < 0:
+        raise ValueError(f"k must be >= 0, got {k}")
+    scores, labels = _prepare_1d(scores, labels)
     if scores.numel() == 0:
         return 0.0
+    if not (torch.isfinite(scores).all() and torch.isfinite(labels).all()):
+        return float("nan")
+    if k == 0:
+        return 0.0
+
     k = min(k, scores.numel())
     order = torch.argsort(scores, descending=True)
-    top_k = labels[order[:k]]
-    return float((top_k > 0).any().item())
+    counts, ends, group_pos = _tie_group_stats(
+        scores[order], (labels[order] > 0).to(torch.float64)
+    )
+    if (group_pos[ends <= k] > 0).any():
+        return 1.0
+    starts = ends - counts
+    straddle = (starts < k) & (ends > k)
+    if not straddle.any():
+        return 0.0
+    idx = int(straddle.nonzero(as_tuple=True)[0].item())
+    n_pos_group = int(round(group_pos[idx].item()))
+    if n_pos_group == 0:
+        return 0.0
+    group_size = int(counts[idx].item())
+    slots = k - int(starts[idx].item())
+    if slots > group_size - n_pos_group:
+        return 1.0
+    if group_size <= 1000:
+        return 1.0 - math.comb(group_size - n_pos_group, slots) / math.comb(group_size, slots)
+    log_no_hit = (
+        math.lgamma(group_size - n_pos_group + 1)
+        + math.lgamma(group_size - slots + 1)
+        - math.lgamma(group_size - n_pos_group - slots + 1)
+        - math.lgamma(group_size + 1)
+    )
+    return float(1.0 - math.exp(log_no_hit))
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -74,37 +144,29 @@ def hit_at_k(scores: torch.Tensor, labels: torch.Tensor, k: int) -> float:
 def auroc(scores: torch.Tensor, labels: torch.Tensor) -> float:
     """Area under the ROC curve. Works on a single query of any size.
 
-    Returns 0.5 (random) for degenerate inputs (all positive or all negative).
+    Returns 0.5 (random) for degenerate inputs (all positive or all negative),
+    and NaN on non-finite inputs.
     Implemented via the rank-based shortcut:
         AUC = (sum_of_positive_ranks - n_pos*(n_pos+1)/2) / (n_pos * n_neg)
     """
-    scores = scores.detach().to(torch.float64)
-    labels = labels.detach()
+    scores, labels = _prepare_1d(scores, labels)
     if scores.numel() == 0:
         return 0.5
+    if not (torch.isfinite(scores).all() and torch.isfinite(labels).all()):
+        return float("nan")
 
     n_pos = int((labels > 0).sum().item())
     n_neg = labels.numel() - n_pos
     if n_pos == 0 or n_neg == 0:
         return 0.5
 
-    # Average ranks (1-indexed) for ties.
+    # Average 1-indexed ranks for tied scores.
     order = torch.argsort(scores)
-    ranks = torch.empty_like(scores, dtype=torch.float64)
-    ranks[order] = torch.arange(1, scores.numel() + 1, dtype=torch.float64)
-    # Tied scores get the average rank.
-    sorted_scores = scores[order]
-    i = 0
-    while i < sorted_scores.numel():
-        j = i
-        while j + 1 < sorted_scores.numel() and sorted_scores[j + 1] == sorted_scores[i]:
-            j += 1
-        if j > i:
-            avg_rank = (i + j) / 2 + 1
-            ranks[order[i:j + 1]] = avg_rank
-        i = j + 1
-
-    pos_rank_sum = ranks[(labels > 0)].sum().item()
+    _, counts = torch.unique_consecutive(scores[order], return_counts=True)
+    ends = counts.cumsum(0).to(torch.float64)
+    starts = ends - counts.to(torch.float64) + 1.0
+    sorted_ranks = torch.repeat_interleave(0.5 * (starts + ends), counts)
+    pos_rank_sum = sorted_ranks[labels[order] > 0].sum().item()
     return (pos_rank_sum - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
 
 
@@ -115,26 +177,26 @@ def auroc(scores: torch.Tensor, labels: torch.Tensor) -> float:
 def auprc(scores: torch.Tensor, labels: torch.Tensor) -> float:
     """Average precision, equivalent to area under the precision-recall curve.
 
-    Returns 0.0 for queries with no positives.
+    Tied scores are evaluated at a single shared threshold (matching standard
+    step-function PR curves), making the metric invariant to input order.
+    Returns 0.0 for queries with no positives, and NaN on non-finite inputs.
     """
-    scores = scores.detach()
-    labels = labels.detach()
+    scores, labels = _prepare_1d(scores, labels)
     if scores.numel() == 0:
         return 0.0
-    order = torch.argsort(scores, descending=True)
-    sorted_labels = labels[order].to(torch.float64)
-
+    if not (torch.isfinite(scores).all() and torch.isfinite(labels).all()):
+        return float("nan")
     n_pos = int((labels > 0).sum().item())
     if n_pos == 0:
         return 0.0
 
-    precision_sum = 0.0
-    tp = 0
-    for i, rel in enumerate(sorted_labels.tolist(), start=1):
-        if rel > 0:
-            tp += 1
-            precision_sum += tp / i
-    return precision_sum / n_pos
+    order = torch.argsort(scores, descending=True)
+    _, ends, group_pos = _tie_group_stats(
+        scores[order], (labels[order] > 0).to(torch.float64)
+    )
+    tp = group_pos.cumsum(0)
+    precision = tp / ends.to(torch.float64)
+    return float((group_pos * precision).sum().item() / n_pos)
 
 
 # ════════════════════════════════════════════════════════════════════════

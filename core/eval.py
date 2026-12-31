@@ -41,7 +41,15 @@ import torch.nn as nn
 from core.config import Config, load_config
 from core.data import membership_threshold_for, CommunityDataset
 from core.metrics import ndcg_at_k, auroc, aggregate
-from core.baselines import all_baselines
+from core.baselines import (
+    CooccurrenceCommunityAverage,
+    CooccurrenceConditional,
+    CooccurrencePooled,
+    CooccurrencePrevalenceWeighted,
+    Prevalence,
+    _safe_div,
+    all_baselines,
+)
 
 LOG = logging.getLogger("core.eval")
 
@@ -201,6 +209,93 @@ def score_model_on_community(
     return out.detach().to(torch.float32).cpu()
 
 
+def _masked_row_mean(values: torch.Tensor, keep: torch.Tensor) -> torch.Tensor:
+    denom = keep.sum(dim=1)
+    return torch.where(
+        denom > 0,
+        (values * keep.to(values.dtype)).sum(dim=1) / denom.clamp(min=1).to(values.dtype),
+        torch.zeros(values.shape[0], dtype=torch.float32),
+    )
+
+
+def _score_baseline_self_excluded(
+    bl,
+    community_motu_idx: torch.Tensor,
+    gut_cands: torch.Tensor,
+) -> torch.Tensor:
+    """Vectorised self-excluded baseline scoring against ``community_motu_idx``.
+
+    Mirrors ``score_model_on_community``: when scoring a community member,
+    exclude that member from the community context so co-occurrence baselines
+    cannot inflate member scores via self-co-occurrence (J(m, m) = 1 or
+    P(m | m) = 1). Communities with fewer than 2 members return zeros.
+    """
+    if gut_cands.numel() == 0 or community_motu_idx.numel() < 2:
+        return torch.zeros(gut_cands.numel(), dtype=torch.float32)
+
+    if isinstance(bl, Prevalence):
+        return bl.score_community(community_motu_idx, gut_cands)
+
+    c = community_motu_idx
+    if isinstance(
+        bl,
+        (CooccurrenceCommunityAverage, CooccurrencePrevalenceWeighted, CooccurrenceConditional),
+    ):
+        s = bl.support
+        if s is None:
+            raise RuntimeError(f"{type(bl).__name__}.fit() not called")
+        keep = gut_cands.unsqueeze(1) != c.unsqueeze(0)
+        inter = s.intersect[gut_cands][:, c]
+        if isinstance(bl, CooccurrenceConditional):
+            denom = s.prevalence_count[c].unsqueeze(0).expand_as(inter)
+            scores = _safe_div(inter, denom)
+        else:
+            union = (
+                s.prevalence_count[gut_cands].unsqueeze(1)
+                + s.prevalence_count[c].unsqueeze(0)
+                - inter
+            )
+            scores = _safe_div(inter, union)
+            if isinstance(bl, CooccurrencePrevalenceWeighted):
+                n_samples = max(bl.n_samples, 1)
+                inv_p_m = n_samples / s.prevalence_count[gut_cands].clamp(min=1).to(torch.float32)
+                inv_p_i = n_samples / s.prevalence_count[c].clamp(min=1).to(torch.float32)
+                scores = scores * (inv_p_m.unsqueeze(1) + inv_p_i.unsqueeze(0))
+        return _masked_row_mean(scores, keep)
+
+    if isinstance(bl, CooccurrencePooled):
+        s = bl.support
+        if s is None:
+            raise RuntimeError("CooccurrencePooled.fit() not called")
+        c_uniq = torch.unique(c)
+        cnt = s.presence[:, c_uniq].sum(dim=1)                        # [n_samples]
+        total_any = (cnt >= 1).sum().to(torch.float32)
+        s_m = s.presence[:, gut_cands]                                # [n_samples, |cands|]
+        m_count = s_m.sum(dim=0).to(torch.float32)
+        in_c = (gut_cands.unsqueeze(1) == c_uniq.unsqueeze(0)).any(dim=1)
+
+        inter = torch.empty(gut_cands.numel(), dtype=torch.float32)
+        c_count = torch.full((gut_cands.numel(),), total_any.item(), dtype=torch.float32)
+        if in_c.any():
+            s_in = s_m[:, in_c]
+            inter[in_c] = (s_in & (cnt >= 2).unsqueeze(1)).sum(dim=0).to(torch.float32)
+            only_self = (s_in & (cnt == 1).unsqueeze(1)).sum(dim=0).to(torch.float32)
+            c_count[in_c] = total_any - only_self
+        if (~in_c).any():
+            s_out = s_m[:, ~in_c]
+            inter[~in_c] = (s_out & (cnt >= 1).unsqueeze(1)).sum(dim=0).to(torch.float32)
+        union = m_count + c_count - inter
+        return _safe_div(inter, union)
+
+    # Generic fallback for custom baseline implementations.
+    out = torch.empty(gut_cands.numel(), dtype=torch.float32)
+    for i in range(gut_cands.numel()):
+        cand = gut_cands[i:i + 1]
+        context = c[c != cand.item()]
+        out[i] = bl.score_community(context, cand)[0]
+    return out
+
+
 # ════════════════════════════════════════════════════════════════════════
 # Top-level evaluate() — fits baselines once, runs over the val fold
 # ════════════════════════════════════════════════════════════════════════
@@ -270,10 +365,12 @@ def evaluate(
         community_motu_idx = ds.samples["communities"][c_idx][0]
 
         for name, bl in bls.items():
-            # Score every candidate with baseline. Non-gut candidates get 0.
+            # Score every candidate with baseline (self-excluding each member
+            # from the community context, matching score_model_on_community).
+            # Non-gut candidates get 0.
             scores_all = torch.zeros(candidates.numel(), dtype=torch.float32)
             if gut_cands.numel():
-                scores_gut = bl.score_community(community_motu_idx, gut_cands)
+                scores_gut = _score_baseline_self_excluded(bl, community_motu_idx, gut_cands)
                 scores_all[gut_mask] = scores_gut
             per_comm_baseline_ndcg[name].append(
                 ndcg_at_k(scores_all, all_labels, k=ndcg_k)
