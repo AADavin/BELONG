@@ -109,3 +109,75 @@ def test_aggregate_basic():
 def test_aggregate_empty():
     out = aggregate([])
     assert out["n"] == 0
+
+
+def test_metrics_are_order_invariant_under_constant_tied_scores():
+    """All-zero scores must give identical values whether positives are first or last."""
+    zeros = torch.zeros(20)
+    pos_first = torch.tensor([1] * 5 + [0] * 15)
+    pos_last = torch.tensor([0] * 15 + [1] * 5)
+
+    ndcg_first = ndcg_at_k(zeros, pos_first, k=10)
+    ndcg_last = ndcg_at_k(zeros, pos_last, k=10)
+    assert math.isclose(ndcg_first, ndcg_last, abs_tol=1e-12)
+    assert ndcg_first < 0.5  # never phantom 1.0
+
+    assert math.isclose(hit_at_k(zeros, pos_first, k=1), 0.25, abs_tol=1e-12)
+    assert math.isclose(hit_at_k(zeros, pos_last, k=1), 0.25, abs_tol=1e-12)
+
+    assert math.isclose(auprc(zeros, pos_first), 0.25, abs_tol=1e-12)
+    assert math.isclose(auprc(zeros, pos_last), 0.25, abs_tol=1e-12)
+
+    assert math.isclose(auroc(zeros, pos_first), 0.5, abs_tol=1e-12)
+    assert math.isclose(auroc(zeros, pos_last), 0.5, abs_tol=1e-12)
+
+
+def test_hit_at_k_large_tie_group_uses_lgamma_accurately():
+    """Large straddling tie groups (N > 1000) must match exact hypergeometric probability."""
+    n = 2000
+    scores = torch.zeros(n)
+    labels = torch.zeros(n)
+    labels[:10] = 1.0
+    got = hit_at_k(scores, labels, k=100)
+    want = 1.0 - math.comb(n - 10, 100) / math.comb(n, 100)
+    assert math.isclose(got, want, abs_tol=1e-10)
+
+
+def test_metrics_validate_shapes_nonfinite_inputs_and_k():
+    import pytest
+
+    nan_scores = torch.tensor([float("nan"), 1.0, 2.0, 3.0])
+    labels = torch.tensor([1.0, 0.0, 0.0, 0.0])
+    assert math.isnan(ndcg_at_k(nan_scores, labels, k=2))
+    assert math.isnan(ndcg_at_k(nan_scores, labels, k=0))
+    assert math.isnan(hit_at_k(nan_scores, labels, k=2))
+    assert math.isnan(hit_at_k(nan_scores, labels, k=0))
+    assert math.isnan(auroc(nan_scores, labels))
+    assert math.isnan(auprc(nan_scores, labels))
+
+    nan_labels = torch.tensor([float("nan"), 0.0, 1.0, 0.0])
+    scores = torch.tensor([3.0, 2.0, 1.0, 0.0])
+    assert math.isnan(ndcg_at_k(scores, nan_labels, k=2))
+    assert math.isnan(hit_at_k(scores, nan_labels, k=2))
+    assert math.isnan(auroc(scores, nan_labels))
+    assert math.isnan(auprc(scores, nan_labels))
+
+    assert ndcg_at_k(torch.tensor([1.0, 2.0]), torch.tensor([1, 0]), k=0) == 0.0
+    assert hit_at_k(torch.tensor([1.0, 2.0]), torch.tensor([1, 0]), k=0) == 0.0
+    with pytest.raises(ValueError, match="k must be >= 0"):
+        ndcg_at_k(torch.tensor([1.0, 2.0]), torch.tensor([1, 0]), k=-1)
+    with pytest.raises(ValueError, match="k must be >= 0"):
+        hit_at_k(torch.tensor([1.0, 2.0]), torch.tensor([1, 0]), k=-1)
+
+    for bad_s, bad_l in [
+        (torch.tensor(1.0), torch.tensor(1.0)),
+        (torch.zeros((2, 3)), torch.zeros((2, 3))),
+    ]:
+        for fn in (
+            lambda s, y: ndcg_at_k(s, y, k=1),
+            lambda s, y: hit_at_k(s, y, k=1),
+            auroc,
+            auprc,
+        ):
+            with pytest.raises(ValueError, match="1-D"):
+                fn(bad_s, bad_l)
