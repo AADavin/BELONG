@@ -122,7 +122,7 @@ def main(argv=None):
         result["synthetic"] = args.command == "demo"
         print(json.dumps(result, allow_nan=False))
     except (
-        OSError, KeyError, ValueError, RuntimeError, AdapterError,
+        OSError, EOFError, KeyError, ValueError, RuntimeError, AdapterError,
         pickle.UnpicklingError, zipfile.BadZipFile, zlib.error,
     ) as exc:
         parser.error(str(exc))

@@ -70,6 +70,8 @@ def test_cli_reports_clean_error_on_corrupt_catalogue(tmp_path, monkeypatch, cap
         ),
     )
 
+    zero_cat = tmp_path / "zero.npz"
+    zero_cat.write_bytes(b"")
     npy_cat = tmp_path / "bad.npy"
     np.save(npy_cat, np.zeros((2, 2), dtype=np.uint8))
     trunc_zip = tmp_path / "trunc.npz"
@@ -94,7 +96,7 @@ def test_cli_reports_clean_error_on_corrupt_catalogue(tmp_path, monkeypatch, cap
     raw[off:off + 16] = b"\x06\xff\xff\x00" * 4
     bad_deflate.write_bytes(bytes(raw))
 
-    for bad_cat in (npy_cat, trunc_zip, bad_deflate):
+    for bad_cat in (zero_cat, npy_cat, trunc_zip, bad_deflate):
         with pytest.raises(SystemExit) as err:
             cli.main([
                 "score",
