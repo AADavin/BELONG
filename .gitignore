@@ -19,3 +19,6 @@ Thumbs.db
 *.pt
 data/
 results/
+weights/
+catalogue.npz
+*.part

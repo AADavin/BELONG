@@ -17,8 +17,8 @@ an experiment.
 
 ## Use it
 
-For a standalone checkpoint, run this example from the directory containing
-the `weights` folder. It uses the same synthetic inputs as `belong demo`.
+Run `belong download --fold 0` to create the `weights` folder, then run
+this example in the same directory. It uses the same synthetic inputs as `belong demo`.
 
 ```python
 from core.adapter import load_adapter

@@ -1,4 +1,4 @@
-"""Local inference with the BELONG gut model."""
+"""Download and run the BELONG gut model."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from core.adapter import AdapterError, load_adapter
+from core.download import CATALOGUE, CHECKPOINTS, DEFAULT_DIR, download
 from core.profiles import community_from_profile, read_profile
 
 # Identity of the canonical table, including both ordered axes. Independent of
@@ -66,15 +67,35 @@ def score(adapter, features, index, profile, candidate):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("demo", "score"):
-        cmd = commands.add_parser(name)
-        cmd.add_argument("--weights", type=Path, required=True)
+    fetch = commands.add_parser(
+        "download", help="Download and verify the gut model and catalogue from Zenodo",
+        description="Download BELONG gut model 1.0.0 from Zenodo. Verified files are reused.",
+    )
+    fetch.add_argument("--output-dir", "-o", type=Path, default=DEFAULT_DIR,
+                       help="Destination directory (default: ./weights)")
+    fetch.add_argument("--fold", type=int, choices=range(len(CHECKPOINTS)),
+                       help="Fetch one checkpoint and the catalogue (default: all five folds)")
+    fetch.add_argument("--force", action="store_true",
+                       help="Replace files with incorrect SHA-256 checksums after verification")
+    for name, description in (("demo", "Score a synthetic example"),
+                              ("score", "Score a candidate against a local profile")):
+        cmd = commands.add_parser(name, help=description)
+        cmd.add_argument("--weights", type=Path, default=DEFAULT_DIR / CHECKPOINTS[0],
+                         help="Checkpoint path (default: %(default)s)")
         if name == "score":
-            cmd.add_argument("--catalogue", type=Path, required=True)
+            cmd.add_argument("--catalogue", type=Path, default=DEFAULT_DIR / CATALOGUE,
+                             help="Reference catalogue (default: %(default)s)")
             cmd.add_argument("--profile", type=Path, required=True)
             cmd.add_argument("--candidate", required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "download":
+            download(args.output_dir, fold=args.fold, force=args.force)
+            return
+        paths = (args.weights, args.catalogue) if args.command == "score" else (args.weights,)
+        for path in paths:
+            if not path.is_file():
+                raise ValueError(f"Missing {path}. Run 'belong download' or specify the file path.")
         adapter = load_adapter(args.weights, device="cpu", feature_variant="20K")
         if (adapter.variant_id != "belong-gut-p001" or adapter.feature_dim != 11063
                 or adapter.threshold != 0.001 or adapter.eps != 0.0001):
